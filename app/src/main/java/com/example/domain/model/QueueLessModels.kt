@@ -136,6 +136,9 @@ data class Business(
     val description: String? = null,
     val address: String = "",
     val city: String = "",
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val googleMapsUrl: String? = null,
     val contactPhone: String? = null,
     val timezone: String = "Asia/Dhaka",
     val openingHoursSummary: String = "09:00 - 18:00",
@@ -152,6 +155,11 @@ data class Business(
     fun categoryEnum(): BusinessCategory = BusinessCategory.fromRaw(category)
     fun verificationEnum(): VerificationStatus = VerificationStatus.fromRaw(verificationStatus)
     fun schedulingPolicyEnum(): SchedulingPolicy = SchedulingPolicy.fromRaw(schedulingPolicy)
+    fun hasCoordinates(): Boolean {
+        val lat = latitude ?: return false
+        val lng = longitude ?: return false
+        return lat in -90.0..90.0 && lng in -180.0..180.0 && !(lat == 0.0 && lng == 0.0)
+    }
 }
 
 @Keep

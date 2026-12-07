@@ -21,6 +21,9 @@ data class CachedBusinessEntity(
     val description: String?,
     val address: String,
     val city: String,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val googleMapsUrl: String? = null,
     val openingHoursSummary: String,
     val schedulingPolicy: String,
     val verificationStatus: String,
@@ -69,7 +72,7 @@ interface CachedBookingDao {
 
 @Database(
     entities = [CachedBusinessEntity::class, CachedBookingEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class QueueLessDatabase : RoomDatabase() {

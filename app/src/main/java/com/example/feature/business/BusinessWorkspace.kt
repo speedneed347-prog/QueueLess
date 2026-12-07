@@ -66,6 +66,7 @@ import com.example.core.designsystem.LoadingStateView
 import com.example.core.designsystem.OfflineStatusBanner
 import com.example.core.designsystem.StatusPill
 import com.example.core.designsystem.StatusTone
+import com.example.core.location.GeoPointData
 import com.example.domain.model.AppRole
 import com.example.domain.model.Business
 import com.example.domain.model.BusinessCategory
@@ -196,13 +197,16 @@ fun BusinessWorkspace(
                                 isOnline = isOnline,
                                 showCancel = businesses.isNotEmpty(),
                                 onCancel = { showRegisterForm = false },
-                                onSubmit = { name, cat, desc, addr, city, phone, tz, hours, policy, maxTok, grace ->
+                                onSubmit = { name, cat, desc, addr, city, lat, lng, mapsUrl, phone, tz, hours, policy, maxTok, grace ->
                                     sessionViewModel.registerBusiness(
                                         name = name,
                                         category = cat,
                                         description = desc,
                                         address = addr,
                                         city = city,
+                                        latitude = lat,
+                                        longitude = lng,
+                                        googleMapsUrl = mapsUrl,
                                         contactPhone = phone,
                                         timezone = tz,
                                         openingHoursSummary = hours,
@@ -247,6 +251,10 @@ fun BusinessWorkspace(
                                 )
                                 BusinessTab.SETTINGS -> BusinessSettingsTab(
                                     business = biz,
+                                    isOnline = isOnline,
+                                    onSaveLocation = { lat, lng, url ->
+                                        sessionViewModel.updateBusinessLocation(biz.id, lat, lng, url)
+                                    },
                                     onSwitchCustomer = { onSwitchWorkspace(AppRole.CUSTOMER) }
                                 )
                             }
@@ -295,13 +303,15 @@ private fun BusinessOnboardingForm(
     isOnline: Boolean,
     showCancel: Boolean,
     onCancel: () -> Unit,
-    onSubmit: (String, BusinessCategory, String?, String, String, String?, String, String, SchedulingPolicy, Int, Int) -> Unit
+    onSubmit: (String, BusinessCategory, String?, String, String, Double?, Double?, String?, String?, String, String, SchedulingPolicy, Int, Int) -> Unit
 ) {
     var name by remember { mutableStateOf("") }
     var category by remember { mutableStateOf(BusinessCategory.CLINIC) }
     var description by remember { mutableStateOf("") }
     var address by remember { mutableStateOf("") }
     var city by remember { mutableStateOf("") }
+    var selectedLocation by remember { mutableStateOf<GeoPointData?>(null) }
+    var googleMapsUrl by remember { mutableStateOf<String?>(null) }
     var phone by remember { mutableStateOf("") }
     var timezone by remember { mutableStateOf("Asia/Dhaka") }
     var hours by remember { mutableStateOf("09:00 - 19:00") }
@@ -361,6 +371,30 @@ private fun BusinessOnboardingForm(
             }
         }
         item {
+            val fullAddressQuery = listOf(name, address, city)
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .joinToString(", ")
+            BusinessLocationPickerCard(
+                selectedLocation = selectedLocation,
+                googleMapsUrl = googleMapsUrl,
+                addressQuery = fullAddressQuery,
+                isOnline = isOnline,
+                onLocationSelected = { point, url ->
+                    selectedLocation = point
+                    googleMapsUrl = url
+                },
+                onReverseGeocoded = { resolved ->
+                    if (address.isBlank() && !resolved.streetAddress.isNullOrBlank()) {
+                        address = resolved.streetAddress
+                    }
+                    if (city.isBlank() && !resolved.city.isNullOrBlank()) {
+                        city = resolved.city
+                    }
+                }
+            )
+        }
+        item {
             OutlinedTextField(
                 value = hours, onValueChange = { hours = it },
                 label = { Text("Opening Hours *") }, singleLine = true,
@@ -396,7 +430,22 @@ private fun BusinessOnboardingForm(
                 }
                 Button(
                     onClick = {
-                        onSubmit(name, category, description, address, city, phone, timezone, hours, policy, 2, 10)
+                        onSubmit(
+                            name,
+                            category,
+                            description,
+                            address,
+                            city,
+                            selectedLocation?.latitude,
+                            selectedLocation?.longitude,
+                            googleMapsUrl,
+                            phone,
+                            timezone,
+                            hours,
+                            policy,
+                            2,
+                            10
+                        )
                     },
                     enabled = isOnline && name.trim().length >= 2 && address.trim().length >= 3 && city.trim().length >= 2,
                     modifier = Modifier.weight(1f).testTag("submit_business_button")
@@ -703,8 +752,38 @@ private fun BusinessReportsTab(queues: List<com.example.domain.model.QueueDocume
 }
 
 @Composable
-private fun BusinessSettingsTab(business: Business, onSwitchCustomer: () -> Unit) {
+private fun BusinessSettingsTab(
+    business: Business,
+    isOnline: Boolean,
+    onSaveLocation: (Double, Double, String?) -> Unit,
+    onSwitchCustomer: () -> Unit
+) {
+    var selectedLocation by remember(business.id, business.latitude, business.longitude) {
+        mutableStateOf(
+            if (business.hasCoordinates()) GeoPointData(business.latitude!!, business.longitude!!) else null
+        )
+    }
+    var mapsUrl by remember(business.id, business.googleMapsUrl) {
+        mutableStateOf(business.googleMapsUrl)
+    }
+
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            BusinessLocationPickerCard(
+                selectedLocation = selectedLocation,
+                googleMapsUrl = mapsUrl,
+                addressQuery = "${business.name}, ${business.address}, ${business.city}",
+                isOnline = isOnline,
+                onLocationSelected = { point, url ->
+                    selectedLocation = point
+                    mapsUrl = url
+                },
+                onSaveClick = {
+                    val point = selectedLocation ?: return@BusinessLocationPickerCard
+                    onSaveLocation(point.latitude, point.longitude, mapsUrl ?: point.toGoogleMapsPinUrl())
+                }
+            )
+        }
         item {
             Card(shape = MaterialTheme.shapes.large, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

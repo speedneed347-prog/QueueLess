@@ -254,6 +254,9 @@ class BusinessRepository(
                                 description = it.description,
                                 address = it.address,
                                 city = it.city,
+                                latitude = it.latitude,
+                                longitude = it.longitude,
+                                googleMapsUrl = it.googleMapsUrl,
                                 openingHoursSummary = it.openingHoursSummary,
                                 schedulingPolicy = it.schedulingPolicy,
                                 verificationStatus = it.verificationStatus,
@@ -280,6 +283,9 @@ class BusinessRepository(
                     description = it.description,
                     address = it.address,
                     city = it.city,
+                    latitude = it.latitude,
+                    longitude = it.longitude,
+                    googleMapsUrl = it.googleMapsUrl,
                     openingHoursSummary = it.openingHoursSummary,
                     schedulingPolicy = it.schedulingPolicy,
                     verificationStatus = it.verificationStatus,
@@ -327,6 +333,9 @@ class BusinessRepository(
         description: String?,
         address: String,
         city: String,
+        latitude: Double? = null,
+        longitude: Double? = null,
+        googleMapsUrl: String? = null,
         contactPhone: String?,
         timezone: String,
         openingHoursSummary: String,
@@ -348,6 +357,8 @@ class BusinessRepository(
             require(cleanHours.length in 3..160) { "Opening hours must be 3 to 160 characters." }
             require(maxActiveTokensPerCustomer in 1..10) { "Max active tokens must be 1 to 10." }
             require(noShowGraceMinutes in 1..60) { "No-show grace period must be 1 to 60 minutes." }
+            if (latitude != null) require(latitude in -90.0..90.0) { "Invalid latitude." }
+            if (longitude != null) require(longitude in -180.0..180.0) { "Invalid longitude." }
 
             val payload = mapOf<String, Any?>(
                 "ownerId" to uid,
@@ -356,6 +367,9 @@ class BusinessRepository(
                 "description" to description?.trim()?.takeIf { it.isNotEmpty() }?.take(500),
                 "address" to cleanAddress,
                 "city" to cleanCity,
+                "latitude" to latitude,
+                "longitude" to longitude,
+                "googleMapsUrl" to googleMapsUrl?.trim()?.takeIf { it.isNotEmpty() }?.take(500),
                 "contactPhone" to contactPhone?.trim()?.takeIf { it.isNotEmpty() }?.take(30),
                 "timezone" to timezone.trim().ifBlank { "Asia/Dhaka" }.take(64),
                 "openingHoursSummary" to cleanHours,
@@ -397,6 +411,36 @@ class BusinessRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateBusinessLocation(
+        businessId: String,
+        latitude: Double,
+        longitude: Double,
+        googleMapsUrl: String?
+    ): Result<Unit> {
+        val path = "businesses/$businessId"
+        return try {
+            requireUid()
+            require(latitude in -90.0..90.0) { "Latitude must be between -90 and 90." }
+            require(longitude in -180.0..180.0) { "Longitude must be between -180 and 180." }
+            val updates = mutableMapOf<String, Any>(
+                "latitude" to latitude,
+                "longitude" to longitude,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            val cleanUrl = googleMapsUrl?.trim()?.takeIf { it.isNotEmpty() }?.take(500)
+            if (cleanUrl != null) {
+                updates["googleMapsUrl"] = cleanUrl
+            }
+            db.collection("businesses").document(businessId).update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }

@@ -38,11 +38,14 @@ import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.ConfirmationNumber
 import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.Directions
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.NearMe
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PrivacyTip
@@ -54,7 +57,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -70,9 +75,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -96,6 +103,8 @@ import com.example.core.designsystem.OfflineStatusBanner
 import com.example.core.designsystem.StatusPill
 import com.example.core.designsystem.StatusTone
 import com.example.core.designsystem.VerifiedBadge
+import com.example.core.location.GeoPointData
+import com.example.core.location.LocationHelper
 import com.example.domain.model.AppRole
 import com.example.domain.model.Booking
 import com.example.domain.model.Business
@@ -103,6 +112,7 @@ import com.example.domain.model.BusinessCategory
 import com.example.domain.model.TokenStatus
 import com.example.feature.session.SessionViewModel
 import com.google.firebase.auth.FirebaseUser
+import kotlinx.coroutines.launch
 
 private enum class CustomerTab { HOME, TOKENS, DISCOVER, ALERTS, PROFILE }
 
@@ -121,8 +131,53 @@ fun CustomerWorkspace(
     onDeleteAccount: () -> Unit
 ) {
     val strings = LocalAppStrings.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var currentTab by remember { mutableStateOf(CustomerTab.HOME) }
     var selectedBusiness by remember { mutableStateOf<Business?>(null) }
+
+    var hasLocationPermission by remember { mutableStateOf(LocationHelper.hasLocationPermission(context)) }
+    var customerLocation by remember { mutableStateOf<GeoPointData?>(null) }
+    var isLocating by remember { mutableStateOf(false) }
+
+    fun refreshCustomerLocation() {
+        scope.launch {
+            isLocating = true
+            customerLocation = LocationHelper.fetchCurrentDeviceLocation(context)
+            isLocating = false
+        }
+    }
+
+    val locationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        hasLocationPermission = granted
+        if (granted) {
+            refreshCustomerLocation()
+        }
+    }
+
+    LaunchedEffect(hasLocationPermission) {
+        if (hasLocationPermission && customerLocation == null) {
+            refreshCustomerLocation()
+        }
+    }
+
+    val requestOrRefreshLocation: () -> Unit = {
+        if (LocationHelper.hasLocationPermission(context)) {
+            hasLocationPermission = true
+            refreshCustomerLocation()
+        } else {
+            locationPermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                )
+            )
+        }
+    }
 
     val profileState by sessionViewModel.userProfile.collectAsStateWithLifecycle()
     val businessesState by sessionViewModel.verifiedBusinesses.collectAsStateWithLifecycle()
@@ -140,6 +195,8 @@ fun CustomerWorkspace(
         BackHandler { selectedBusiness = null }
         CustomerBusinessDetailScreen(
             business = biz,
+            customerLocation = customerLocation,
+            language = preferences.language,
             isFavorite = favoriteIds.contains(biz.id),
             isOnline = isOnline,
             sessionViewModel = sessionViewModel,
@@ -242,8 +299,12 @@ fun CustomerWorkspace(
                         cachedBusinesses = cachedBusinesses,
                         bookingsState = bookingsState,
                         favoriteIds = favoriteIds,
+                        customerLocation = customerLocation,
+                        isLocating = isLocating,
+                        hasLocationPermission = hasLocationPermission,
                         isOnline = isOnline,
                         language = preferences.language,
+                        onRequestLocation = requestOrRefreshLocation,
                         onOpenBusiness = { selectedBusiness = it },
                         onToggleFavorite = { biz -> sessionViewModel.toggleFavorite(biz, favoriteIds.contains(biz.id)) },
                         onGoDiscover = { currentTab = CustomerTab.DISCOVER },
@@ -259,8 +320,11 @@ fun CustomerWorkspace(
                         businessesState = businessesState,
                         cachedBusinesses = cachedBusinesses,
                         favoriteIds = favoriteIds,
+                        customerLocation = customerLocation,
+                        isLocating = isLocating,
                         isOnline = isOnline,
                         language = preferences.language,
+                        onRequestLocation = requestOrRefreshLocation,
                         onOpenBusiness = { selectedBusiness = it },
                         onToggleFavorite = { biz -> sessionViewModel.toggleFavorite(biz, favoriteIds.contains(biz.id)) }
                     )
@@ -296,14 +360,19 @@ private fun CustomerHomeTab(
     cachedBusinesses: List<Business>,
     bookingsState: UiState<List<Booking>>,
     favoriteIds: Set<String>,
+    customerLocation: GeoPointData?,
+    isLocating: Boolean,
+    hasLocationPermission: Boolean,
     isOnline: Boolean,
     language: AppLanguage,
+    onRequestLocation: () -> Unit,
     onOpenBusiness: (Business) -> Unit,
     onToggleFavorite: (Business) -> Unit,
     onGoDiscover: () -> Unit,
     onRegisterBusiness: () -> Unit
 ) {
     val strings = LocalAppStrings.current
+    val isBengali = language == AppLanguage.BENGALI
     val activeBookings = (bookingsState as? UiState.Success)?.data.orEmpty().filter {
         val status = it.statusEnum()
         status == TokenStatus.WAITING || status == TokenStatus.CALLED ||
@@ -345,6 +414,62 @@ private fun CustomerHomeTab(
             }
         }
 
+        if (customerLocation == null) {
+            item {
+                Card(
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.NearMe,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Column {
+                                Text(
+                                    text = if (isBengali) "কাছের সেবা কেন্দ্র খুঁজুন" else "Suggest Nearest Services",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = if (isBengali) {
+                                        "আপনার লোকেশন চালু করলে সবচেয়ে কাছের দোকান ও সেবা কেন্দ্র আগে দেখাবে।"
+                                    } else {
+                                        "Allow GPS to sort verified service centres closest to you."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        FilledTonalButton(
+                            onClick = onRequestLocation,
+                            enabled = !isLocating,
+                            modifier = Modifier.testTag("customer_enable_location_button")
+                        ) {
+                            if (isLocating) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            } else {
+                                Text(if (hasLocationPermission) "Locate" else if (isBengali) "চালু করুন" else "Enable GPS")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         if (activeBookings.isNotEmpty()) {
             item {
                 Text("Active Queue Tokens", style = MaterialTheme.typography.titleMedium)
@@ -362,7 +487,7 @@ private fun CustomerHomeTab(
                     FilterChip(
                         selected = false,
                         onClick = onGoDiscover,
-                        label = { Text(if (language == AppLanguage.BENGALI) cat.bengaliName else cat.displayName) }
+                        label = { Text(if (isBengali) cat.bengaliName else cat.displayName) }
                     )
                 }
             }
@@ -374,7 +499,36 @@ private fun CustomerHomeTab(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Verified Institutions", style = MaterialTheme.typography.titleMedium)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = if (customerLocation != null) {
+                            if (isBengali) "আপনার কাছের সেবা কেন্দ্র" else "Nearest to You"
+                        } else {
+                            "Verified Institutions"
+                        },
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    if (customerLocation != null) {
+                        IconButton(
+                            onClick = onRequestLocation,
+                            modifier = Modifier.size(32.dp)
+                        ) {
+                            if (isLocating) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.MyLocation,
+                                    contentDescription = "Refresh location",
+                                    modifier = Modifier.size(18.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
                 TextButton(onClick = onGoDiscover) { Text("View all") }
             }
         }
@@ -404,9 +558,19 @@ private fun CustomerHomeTab(
                         )
                     }
                 } else {
-                    items(resolvedBusinesses.data.take(8), key = { it.id }) { biz ->
+                    val sortedBusinesses = if (customerLocation != null) {
+                        resolvedBusinesses.data.sortedWith(
+                            compareBy<Business> {
+                                LocationHelper.distanceToBusinessKm(customerLocation, it) ?: Double.MAX_VALUE
+                            }.thenBy { it.name.lowercase() }
+                        )
+                    } else {
+                        resolvedBusinesses.data
+                    }
+                    items(sortedBusinesses.take(8), key = { it.id }) { biz ->
                         BusinessDiscoveryCard(
                             business = biz,
+                            distanceKm = LocationHelper.distanceToBusinessKm(customerLocation, biz),
                             isFavorite = favoriteIds.contains(biz.id),
                             language = language,
                             onClick = { onOpenBusiness(biz) },
@@ -472,14 +636,19 @@ private fun CustomerDiscoverTab(
     businessesState: UiState<List<Business>>,
     cachedBusinesses: List<Business>,
     favoriteIds: Set<String>,
+    customerLocation: GeoPointData?,
+    isLocating: Boolean,
     isOnline: Boolean,
     language: AppLanguage,
+    onRequestLocation: () -> Unit,
     onOpenBusiness: (Business) -> Unit,
     onToggleFavorite: (Business) -> Unit
 ) {
     val strings = LocalAppStrings.current
+    val isBengali = language == AppLanguage.BENGALI
     var query by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf<BusinessCategory?>(null) }
+    var sortByNearest by remember { mutableStateOf(true) }
 
     val resolved = if (!isOnline && cachedBusinesses.isNotEmpty()) UiState.Success(cachedBusinesses) else businessesState
 
@@ -500,6 +669,39 @@ private fun CustomerDiscoverTab(
             )
         }
         item {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FilterChip(
+                    selected = sortByNearest,
+                    onClick = {
+                        sortByNearest = true
+                        if (customerLocation == null) onRequestLocation()
+                    },
+                    leadingIcon = {
+                        Icon(Icons.Rounded.NearMe, contentDescription = null, modifier = Modifier.size(16.dp))
+                    },
+                    label = { Text(if (isBengali) "সবচেয়ে কাছে" else "Nearest") },
+                    modifier = Modifier.testTag("discover_sort_nearest")
+                )
+                FilterChip(
+                    selected = !sortByNearest,
+                    onClick = { sortByNearest = false },
+                    label = { Text("A-Z") },
+                    modifier = Modifier.testTag("discover_sort_az")
+                )
+                if (sortByNearest && customerLocation == null) {
+                    TextButton(onClick = onRequestLocation, enabled = !isLocating) {
+                        Text(
+                            if (isLocating) "Locating..."
+                            else if (isBengali) "GPS চালু করুন" else "Enable GPS"
+                        )
+                    }
+                }
+            }
+        }
+        item {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
                     FilterChip(
@@ -512,7 +714,7 @@ private fun CustomerDiscoverTab(
                     FilterChip(
                         selected = selectedCategory == cat,
                         onClick = { selectedCategory = if (selectedCategory == cat) null else cat },
-                        label = { Text(if (language == AppLanguage.BENGALI) cat.bengaliName else cat.displayName) }
+                        label = { Text(if (isBengali) cat.bengaliName else cat.displayName) }
                     )
                 }
             }
@@ -534,7 +736,16 @@ private fun CustomerDiscoverTab(
                         biz.categoryEnum().displayName.lowercase().contains(q)
                     matchesCategory && matchesQuery
                 }
-                if (filtered.isEmpty()) {
+                val ordered = if (sortByNearest && customerLocation != null) {
+                    filtered.sortedWith(
+                        compareBy<Business> {
+                            LocationHelper.distanceToBusinessKm(customerLocation, it) ?: Double.MAX_VALUE
+                        }.thenBy { it.name.lowercase() }
+                    )
+                } else {
+                    filtered.sortedBy { it.name.lowercase() }
+                }
+                if (ordered.isEmpty()) {
                     item {
                         EmptyStateCard(
                             icon = Icons.Rounded.Explore,
@@ -543,9 +754,10 @@ private fun CustomerDiscoverTab(
                         )
                     }
                 } else {
-                    items(filtered, key = { it.id }) { biz ->
+                    items(ordered, key = { it.id }) { biz ->
                         BusinessDiscoveryCard(
                             business = biz,
+                            distanceKm = LocationHelper.distanceToBusinessKm(customerLocation, biz),
                             isFavorite = favoriteIds.contains(biz.id),
                             language = language,
                             onClick = { onOpenBusiness(biz) },
@@ -880,11 +1092,14 @@ private fun CustomerProfileTab(
 @Composable
 private fun BusinessDiscoveryCard(
     business: Business,
+    distanceKm: Double?,
     isFavorite: Boolean,
     language: AppLanguage,
     onClick: () -> Unit,
     onToggleFavorite: () -> Unit
 ) {
+    val context = LocalContext.current
+    val isBengali = language == AppLanguage.BENGALI
     Card(
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -900,7 +1115,18 @@ private fun BusinessDiscoveryCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                VerifiedBadge()
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    VerifiedBadge()
+                    if (distanceKm != null) {
+                        StatusPill(
+                            label = LocationHelper.formatDistance(distanceKm, isBengali),
+                            tone = StatusTone.OPEN
+                        )
+                    }
+                }
                 IconButton(onClick = onToggleFavorite) {
                     Icon(
                         imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
@@ -912,7 +1138,7 @@ private fun BusinessDiscoveryCard(
             Text(business.name, style = MaterialTheme.typography.titleMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 StatusPill(
-                    label = if (language == AppLanguage.BENGALI) business.categoryEnum().bengaliName
+                    label = if (isBengali) business.categoryEnum().bengaliName
                     else business.categoryEnum().displayName,
                     tone = StatusTone.INFO
                 )
@@ -925,9 +1151,33 @@ private fun BusinessDiscoveryCard(
                 Icon(Icons.Rounded.LocationOn, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("${business.address}, ${business.city}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(business.openingHoursSummary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        business.openingHoursSummary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                TextButton(
+                    onClick = { LocationHelper.openGoogleMapsDirections(context, business) },
+                    modifier = Modifier.testTag("card_directions_${business.id}")
+                ) {
+                    Icon(Icons.Rounded.Directions, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(if (isBengali) "দিকনির্দেশনা" else "Directions")
+                }
             }
         }
     }
@@ -969,12 +1219,19 @@ private fun BookingSummaryCard(booking: Booking) {
 @Composable
 private fun CustomerBusinessDetailScreen(
     business: Business,
+    customerLocation: GeoPointData?,
+    language: AppLanguage,
     isFavorite: Boolean,
     isOnline: Boolean,
     sessionViewModel: SessionViewModel,
     onBack: () -> Unit,
     onToggleFavorite: () -> Unit
 ) {
+    val context = LocalContext.current
+    val isBengali = language == AppLanguage.BENGALI
+    val distanceKm = remember(customerLocation, business.latitude, business.longitude) {
+        LocationHelper.distanceToBusinessKm(customerLocation, business)
+    }
     val services by remember(business.id) {
         sessionViewModel.observeCustomerServices(business.id)
     }.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -1019,7 +1276,18 @@ private fun CustomerBusinessDetailScreen(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
                 ) {
                     Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        VerifiedBadge()
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            VerifiedBadge()
+                            if (distanceKm != null) {
+                                StatusPill(
+                                    label = LocationHelper.formatDistance(distanceKm, isBengali),
+                                    tone = StatusTone.OPEN
+                                )
+                            }
+                        }
                         Text(business.name, style = MaterialTheme.typography.headlineSmall)
                         if (!business.description.isNullOrBlank()) {
                             Text(business.description, style = MaterialTheme.typography.bodyMedium)
@@ -1027,6 +1295,30 @@ private fun CustomerBusinessDetailScreen(
                         Text("Address: ${business.address}, ${business.city}", style = MaterialTheme.typography.bodyMedium)
                         Text("Hours: ${business.openingHoursSummary} (${business.timezone})", style = MaterialTheme.typography.bodyMedium)
                         Text("Policy: ${business.schedulingPolicyEnum().label} • Max ${business.maxActiveTokensPerCustomer} active token(s)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Button(
+                            onClick = { LocationHelper.openGoogleMapsDirections(context, business) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("get_directions_button")
+                        ) {
+                            Icon(Icons.Rounded.Directions, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                if (isBengali) "Google Maps-এ দিকনির্দেশনা দেখুন"
+                                else "Get Directions in Google Maps"
+                            )
+                        }
+                        Text(
+                            text = if (isBengali) {
+                                "আপনার বর্তমান লোকেশন থেকে এই সেবা কেন্দ্রের সরাসরি রাস্তা গুগল ম্যাপে খুলে যাবে।"
+                            } else {
+                                "Opens Google Maps with turn-by-turn directions directly from your current location."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }

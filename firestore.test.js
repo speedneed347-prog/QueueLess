@@ -233,6 +233,32 @@ test("Business owner registers PENDING_VERIFICATION business; cannot self-verify
     })
   );
 
+  // Owner CAN update business location coordinates and Google Maps link
+  await assertSucceeds(
+    ownerDb.collection("businesses").doc("biz_01").update({
+      latitude: 23.7461,
+      longitude: 90.3742,
+      googleMapsUrl: "https://www.google.com/maps?q=23.7461,90.3742",
+      updatedAt: pastDate(500),
+    })
+  );
+
+  // Out-of-range coordinates MUST fail
+  await assertFails(
+    ownerDb.collection("businesses").doc("biz_01").update({
+      latitude: 120.0,
+      longitude: 90.3742,
+      updatedAt: pastDate(400),
+    })
+  );
+  await assertFails(
+    ownerDb.collection("businesses").doc("biz_01").update({
+      latitude: 23.7461,
+      longitude: -200.0,
+      updatedAt: pastDate(300),
+    })
+  );
+
   // Customer CAN discover verified, non-suspended businesses via filtered query
   await assertSucceeds(
     customerDb

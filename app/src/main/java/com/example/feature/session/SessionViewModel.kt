@@ -224,6 +224,9 @@ class SessionViewModel(
         description: String?,
         address: String,
         city: String,
+        latitude: Double? = null,
+        longitude: Double? = null,
+        googleMapsUrl: String? = null,
         contactPhone: String?,
         timezone: String,
         openingHoursSummary: String,
@@ -239,6 +242,9 @@ class SessionViewModel(
                 description = description,
                 address = address,
                 city = city,
+                latitude = latitude,
+                longitude = longitude,
+                googleMapsUrl = googleMapsUrl,
                 contactPhone = contactPhone,
                 timezone = timezone,
                 openingHoursSummary = openingHoursSummary,
@@ -253,6 +259,23 @@ class SessionViewModel(
             }.onFailure { err ->
                 _snackbarMessages.tryEmit(mapToUserFriendlyError(err))
             }
+        }
+    }
+
+    fun updateBusinessLocation(
+        businessId: String,
+        latitude: Double,
+        longitude: Double,
+        googleMapsUrl: String?
+    ) {
+        viewModelScope.launch {
+            val result = businessRepository.updateBusinessLocation(
+                businessId = businessId,
+                latitude = latitude,
+                longitude = longitude,
+                googleMapsUrl = googleMapsUrl
+            )
+            emitFeedback(result, "Business Google Maps location saved.")
         }
     }
 
