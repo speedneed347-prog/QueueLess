@@ -1,0 +1,28 @@
+<resources>
+    <string name="app_name">QueueLess</string>
+    <string name="tagline">স্মার্ট ডিজিটাল কিউ ম্যানেজমেন্ট — সম্পূর্ণ বিনামূল্যে টোকেন</string>
+    <string name="offline_banner_message">আপনি অফলাইনে আছেন। শুধু সংরক্ষিত তথ্য দেখা যাচ্ছে — লাইভ বুকিংয়ের জন্য ইন্টারনেট প্রয়োজন।</string>
+    <string name="sign_in_with_google">Google দিয়ে চালিয়ে যান</string>
+    <string name="onboarding_slide_1_title">ভিড়ভাট্টা ছাড়াই সিরিয়াল নিন</string>
+    <string name="onboarding_slide_1_body">যাচাইকৃত হাসপাতাল, ব্যাংক, ক্লিনিক, সেলুন এবং সেবা কেন্দ্রে বিনামূল্যে ডিজিটাল টোকেন বুক করুন।</string>
+    <string name="onboarding_slide_2_title">লাইভ অবস্থান ও সম্ভাব্য অপেক্ষার সময়</string>
+    <string name="onboarding_slide_2_body">প্রকৃত সেবার সময়ের ভিত্তিতে রিয়েল-টাইম কাউন্টার আপডেট ও আনুমানিক সময় জানুন।</string>
+    <string name="onboarding_slide_3_title">গ্রাহক, প্রতিষ্ঠান ও কর্মীদের জন্য এক অ্যাপ</string>
+    <string name="onboarding_slide_3_body">নিরাপদ রোল-ভিত্তিক ওয়ার্কস্পেস, মাল্টি-কাউন্টার নিয়ন্ত্রণ এবং যাচাইকৃত পরিচালনা।</string>
+    <string name="nav_home">হোম</string>
+    <string name="nav_my_tokens">আমার টোকেন</string>
+    <string name="nav_discover">খুঁজুন</string>
+    <string name="nav_notifications">বিজ্ঞপ্তি</string>
+    <string name="nav_profile">প্রোফাইল</string>
+    <string name="nav_biz_dashboard">ড্যাশবোর্ড</string>
+    <string name="nav_biz_queue">কিউ</string>
+    <string name="nav_biz_services">সেবা</string>
+    <string name="nav_biz_staff">কর্মী</string>
+    <string name="nav_biz_reports">রিপোর্ট</string>
+    <string name="nav_biz_settings">সেটিংস</string>
+    <string name="role_customer">গ্রাহক</string>
+    <string name="role_business_owner">প্রতিষ্ঠান মালিক</string>
+    <string name="role_staff">কর্মী</string>
+    <string name="role_super_admin">সুপার অ্যাডমিন</string>
+    <string name="free_token_guarantee">গ্রাহকদের জন্য ১০০% ফ্রি টোকেন</string>
+</resources>

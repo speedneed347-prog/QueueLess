@@ -1,0 +1,20 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    // Business verification documents: owner-uploaded, admin-readable, max 5 MB PDF/image.
+    match /business-verification/{businessId}/{fileName} {
+      allow read: if request.auth != null && (
+        firestore.get(/databases/(default)/documents/businesses/$(businessId)).data.ownerId == request.auth.uid ||
+        (request.auth.token.email_verified == true && request.auth.token.email == 'manojitmi72@gmail.com')
+      );
+      allow write: if request.auth != null &&
+                      request.resource.size <= 5 * 1024 * 1024 &&
+                      request.resource.contentType.matches('^(application/pdf|image/(jpeg|png|webp))$') &&
+                      firestore.get(/databases/(default)/documents/businesses/$(businessId)).data.ownerId == request.auth.uid;
+    }
+  }
+}

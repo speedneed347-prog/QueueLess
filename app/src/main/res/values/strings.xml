@@ -1,0 +1,28 @@
+<resources>
+    <string name="app_name">QueueLess</string>
+    <string name="tagline">Smart Digital Queue Management — Always Free Tokens</string>
+    <string name="offline_banner_message">You are offline. Viewing cached data only — live booking requires internet.</string>
+    <string name="sign_in_with_google">Continue with Google</string>
+    <string name="onboarding_slide_1_title">Skip the crowded waiting room</string>
+    <string name="onboarding_slide_1_body">Book free digital tokens at verified hospitals, banks, clinics, salons, and service centres.</string>
+    <string name="onboarding_slide_2_title">Live position &amp; honest wait times</string>
+    <string name="onboarding_slide_2_body">Follow real-time counter progress with approximate estimates computed from actual service durations.</string>
+    <string name="onboarding_slide_3_title">Built for customers, businesses &amp; staff</string>
+    <string name="onboarding_slide_3_body">One secure app with role-based workspaces, multi-counter control, and verified institutional access.</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_my_tokens">My Tokens</string>
+    <string name="nav_discover">Discover</string>
+    <string name="nav_notifications">Alerts</string>
+    <string name="nav_profile">Profile</string>
+    <string name="nav_biz_dashboard">Dashboard</string>
+    <string name="nav_biz_queue">Queue</string>
+    <string name="nav_biz_services">Services</string>
+    <string name="nav_biz_staff">Staff</string>
+    <string name="nav_biz_reports">Reports</string>
+    <string name="nav_biz_settings">Settings</string>
+    <string name="role_customer">Customer</string>
+    <string name="role_business_owner">Business Owner</string>
+    <string name="role_staff">Staff</string>
+    <string name="role_super_admin">Super Admin</string>
+    <string name="free_token_guarantee">100% Free Customer Tokens</string>
+</resources>

@@ -1,0 +1,6 @@
+{
+  "name": "QueueLess",
+  "description": "Smart Digital Queue Management System for customers, businesses, staff, and administrators.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,468 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile with PII strictly restricted to the owner and Super Admins. Privileged roles are never client-assignable.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User full display name."
+        },
+        "email": {
+          "type": "string",
+          "description": "User email from verified Google Sign-In."
+        },
+        "phone": {
+          "type": "string",
+          "description": "Optional user phone number."
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Optional profile avatar URL."
+        },
+        "preferredLanguage": {
+          "type": "string",
+          "enum": ["en", "bn"],
+          "description": "Preferred UI locale (English or Bengali)."
+        },
+        "primaryRole": {
+          "type": "string",
+          "enum": ["CUSTOMER", "BUSINESS_OWNER", "STAFF"],
+          "description": "Client-selectable active workspace preference; never grants privileged authorization."
+        },
+        "notificationsEnabled": {
+          "type": "boolean",
+          "description": "User opt-in preference for queue notifications."
+        },
+        "privacyConsentAccepted": {
+          "type": "boolean",
+          "description": "Indicates user accepted privacy terms."
+        },
+        "fcmToken": {
+          "type": "string",
+          "description": "Optional Firebase Cloud Messaging registration token."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) when profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp (FieldValue.serverTimestamp()) when profile was last updated."
+        }
+      },
+      "required": ["uid", "displayName", "preferredLanguage", "primaryRole", "notificationsEnabled", "privacyConsentAccepted", "createdAt", "updatedAt"]
+    },
+    "FavoriteBusiness": {
+      "title": "FavoriteBusiness",
+      "description": "A customer's bookmarked favorite business.",
+      "type": "object",
+      "properties": {
+        "businessId": { "type": "string" },
+        "businessName": { "type": "string" },
+        "category": { "type": "string" },
+        "city": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["businessId", "businessName", "category", "city", "createdAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Server-provisioned Super Admin registry document. Never writable by clients.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "email": { "type": "string" },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "grantedAt"]
+    },
+    "Business": {
+      "title": "Business",
+      "description": "Registered institution or service business. Starts as PENDING_VERIFICATION and can only be verified or suspended by Super Admins.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string" },
+        "name": { "type": "string" },
+        "category": {
+          "type": "string",
+          "enum": ["HOSPITAL", "CLINIC", "DIAGNOSTIC_CENTRE", "SALON", "RESTAURANT", "RETAIL_SHOP", "GOVERNMENT_CENTRE", "BANK", "REPAIR_CENTRE", "OTHER"]
+        },
+        "description": { "type": "string" },
+        "address": { "type": "string" },
+        "city": { "type": "string" },
+        "contactPhone": { "type": "string" },
+        "timezone": { "type": "string" },
+        "openingHoursSummary": { "type": "string" },
+        "schedulingPolicy": {
+          "type": "string",
+          "enum": ["SHARED_QUEUE", "COUNTER_SPECIFIC", "SERVICE_SPECIFIC"]
+        },
+        "verificationStatus": {
+          "type": "string",
+          "enum": ["PENDING_VERIFICATION", "VERIFIED", "REJECTED"]
+        },
+        "verificationNotes": { "type": "string" },
+        "suspended": { "type": "boolean" },
+        "acceptingTokens": { "type": "boolean" },
+        "maxActiveTokensPerCustomer": { "type": "integer" },
+        "noShowGraceMinutes": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "category", "address", "city", "timezone", "openingHoursSummary", "schedulingPolicy", "verificationStatus", "suspended", "acceptingTokens", "maxActiveTokensPerCustomer", "noShowGraceMinutes", "createdAt", "updatedAt"]
+    },
+    "ServiceItem": {
+      "title": "ServiceItem",
+      "description": "A queueable service offered by a business with configured duration.",
+      "type": "object",
+      "properties": {
+        "businessId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "tokenPrefix": { "type": "string" },
+        "estimatedDurationMinutes": { "type": "integer" },
+        "maxDailyTokens": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["businessId", "ownerId", "name", "tokenPrefix", "estimatedDurationMinutes", "maxDailyTokens", "active", "createdAt", "updatedAt"]
+    },
+    "Counter": {
+      "title": "Counter",
+      "description": "Physical or virtual service counter belonging to a business.",
+      "type": "object",
+      "properties": {
+        "businessId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "name": { "type": "string" },
+        "counterNumber": { "type": "integer" },
+        "assignedStaffUid": { "type": "string" },
+        "assignedStaffName": { "type": "string" },
+        "serviceIds": { "type": "array" },
+        "status": {
+          "type": "string",
+          "enum": ["AVAILABLE", "PAUSED", "CLOSED"]
+        },
+        "publicVisible": { "type": "boolean" },
+        "currentServingToken": { "type": "string" },
+        "servedTodayCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["businessId", "ownerId", "name", "counterNumber", "serviceIds", "status", "publicVisible", "servedTodayCount", "createdAt", "updatedAt"]
+    },
+    "BusinessMembership": {
+      "title": "BusinessMembership",
+      "description": "Verified owner or staff membership for a business.",
+      "type": "object",
+      "properties": {
+        "businessId": { "type": "string" },
+        "businessName": { "type": "string" },
+        "businessOwnerId": { "type": "string" },
+        "userId": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "userDisplayName": { "type": "string" },
+        "role": {
+          "type": "string",
+          "enum": ["BUSINESS_OWNER", "STAFF"]
+        },
+        "assignedCounterId": { "type": "string" },
+        "canPauseQueue": { "type": "boolean" },
+        "canTransferToken": { "type": "boolean" },
+        "canAddWalkIn": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["businessId", "businessName", "businessOwnerId", "userId", "role", "canPauseQueue", "canTransferToken", "canAddWalkIn", "active", "createdAt", "updatedAt"]
+    },
+    "QueueDocument": {
+      "title": "QueueDocument",
+      "description": "Date-partitioned queue state with server-authoritative token sequence.",
+      "type": "object",
+      "properties": {
+        "businessId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "serviceId": { "type": "string" },
+        "serviceName": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "timezone": { "type": "string" },
+        "tokenPrefix": { "type": "string" },
+        "status": {
+          "type": "string",
+          "enum": ["OPEN", "PAUSED", "CLOSED"]
+        },
+        "publicVisible": { "type": "boolean" },
+        "currentSequence": { "type": "integer" },
+        "currentServingNumber": { "type": "integer" },
+        "waitingCount": { "type": "integer" },
+        "servedCount": { "type": "integer" },
+        "cancelledCount": { "type": "integer" },
+        "noShowCount": { "type": "integer" },
+        "rollingAvgServiceSeconds": { "type": "integer" },
+        "completedSamplesCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["businessId", "ownerId", "serviceId", "serviceName", "dateKey", "timezone", "tokenPrefix", "status", "publicVisible", "currentSequence", "currentServingNumber", "waitingCount", "servedCount", "cancelledCount", "noShowCount", "rollingAvgServiceSeconds", "completedSamplesCount", "createdAt", "updatedAt"]
+    },
+    "TokenDocument": {
+      "title": "TokenDocument",
+      "description": "Server-authoritative token record within a partitioned queue. Clients cannot create or mutate directly.",
+      "type": "object",
+      "properties": {
+        "queueId": { "type": "string" },
+        "businessId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "serviceId": { "type": "string" },
+        "customerId": { "type": "string" },
+        "bookingId": { "type": "string" },
+        "sequenceNumber": { "type": "integer" },
+        "displayToken": { "type": "string" },
+        "status": {
+          "type": "string",
+          "enum": ["WAITING", "CALLED", "CHECKED_IN", "SERVING", "SERVED", "SKIPPED", "CANCELLED", "NO_SHOW", "TRANSFERRED"]
+        },
+        "walkIn": { "type": "boolean" },
+        "assignedCounterId": { "type": "string" },
+        "qrVerificationHash": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["queueId", "businessId", "ownerId", "serviceId", "customerId", "bookingId", "sequenceNumber", "displayToken", "status", "walkIn", "createdAt", "updatedAt"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Private customer booking record linked to an authoritative token. Created and transitioned only by backend Cloud Functions.",
+      "type": "object",
+      "properties": {
+        "customerId": { "type": "string" },
+        "businessId": { "type": "string" },
+        "businessOwnerId": { "type": "string" },
+        "businessName": { "type": "string" },
+        "serviceId": { "type": "string" },
+        "serviceName": { "type": "string" },
+        "queueId": { "type": "string" },
+        "tokenId": { "type": "string" },
+        "displayToken": { "type": "string" },
+        "sequenceNumber": { "type": "integer" },
+        "status": {
+          "type": "string",
+          "enum": ["WAITING", "CALLED", "CHECKED_IN", "SERVING", "SERVED", "SKIPPED", "CANCELLED", "NO_SHOW", "TRANSFERRED"]
+        },
+        "qrTokenReference": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "idempotencyKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["customerId", "businessId", "businessOwnerId", "businessName", "serviceId", "serviceName", "queueId", "tokenId", "displayToken", "sequenceNumber", "status", "qrTokenReference", "dateKey", "idempotencyKey", "createdAt", "updatedAt"]
+    },
+    "QueueEvent": {
+      "title": "QueueEvent",
+      "description": "Immutable backend event record for queue transitions and analytics.",
+      "type": "object",
+      "properties": {
+        "queueId": { "type": "string" },
+        "businessId": { "type": "string" },
+        "businessOwnerId": { "type": "string" },
+        "tokenId": { "type": "string" },
+        "actorUid": { "type": "string" },
+        "fromStatus": { "type": "string" },
+        "toStatus": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["queueId", "businessId", "businessOwnerId", "actorUid", "toStatus", "createdAt"]
+    },
+    "StaffInvitation": {
+      "title": "StaffInvitation",
+      "description": "Invitation sent by a verified business owner to add a staff member.",
+      "type": "object",
+      "properties": {
+        "businessId": { "type": "string" },
+        "businessName": { "type": "string" },
+        "invitedByUid": { "type": "string" },
+        "inviteeEmail": { "type": "string" },
+        "assignedCounterId": { "type": "string" },
+        "canPauseQueue": { "type": "boolean" },
+        "canTransferToken": { "type": "boolean" },
+        "canAddWalkIn": { "type": "boolean" },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "ACCEPTED", "DECLINED", "REVOKED"]
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["businessId", "businessName", "invitedByUid", "inviteeEmail", "canPauseQueue", "canTransferToken", "canAddWalkIn", "status", "createdAt", "updatedAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "Server-generated notification record for a customer or staff member. Minimal payload without sensitive PII.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "type": {
+          "type": "string",
+          "enum": ["BOOKING_CONFIRMED", "TOKEN_APPROACHING", "TOKEN_CALLED", "TOKEN_RECALLED", "QUEUE_PAUSED", "QUEUE_RESUMED", "BOOKING_CANCELLED", "QUEUE_TRANSFERRED", "BUSINESS_VERIFIED", "STAFF_INVITED"]
+        },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "relatedBookingId": { "type": "string" },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "type", "title", "body", "read", "createdAt", "updatedAt"]
+    },
+    "BusinessReview": {
+      "title": "BusinessReview",
+      "description": "Customer rating and feedback for a verified business.",
+      "type": "object",
+      "properties": {
+        "businessId": { "type": "string" },
+        "authorId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "rating": { "type": "integer" },
+        "comment": { "type": "string" },
+        "published": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["businessId", "authorId", "authorName", "rating", "published", "createdAt", "updatedAt"]
+    },
+    "AbuseReport": {
+      "title": "AbuseReport",
+      "description": "User-submitted report regarding an abusive business, user, or queue misuse.",
+      "type": "object",
+      "properties": {
+        "reporterId": { "type": "string" },
+        "targetType": {
+          "type": "string",
+          "enum": ["BUSINESS", "USER", "QUEUE"]
+        },
+        "targetId": { "type": "string" },
+        "reason": { "type": "string" },
+        "details": { "type": "string" },
+        "status": {
+          "type": "string",
+          "enum": ["OPEN", "REVIEWING", "RESOLVED", "DISMISSED"]
+        },
+        "resolutionNotes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reporterId", "targetType", "targetId", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Append-only immutable audit log for privileged platform and moderation actions.",
+      "type": "object",
+      "properties": {
+        "actorId": { "type": "string" },
+        "actorEmail": { "type": "string" },
+        "action": { "type": "string" },
+        "targetType": { "type": "string" },
+        "targetId": { "type": "string" },
+        "summary": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorId", "action", "targetType", "targetId", "summary", "createdAt"]
+    },
+    "PlatformSettings": {
+      "title": "PlatformSettings",
+      "description": "Global platform configuration controlled exclusively by Super Admins.",
+      "type": "object",
+      "properties": {
+        "maintenanceMode": { "type": "boolean" },
+        "defaultNoShowGraceMinutes": { "type": "integer" },
+        "maxActiveBookingsPerUser": { "type": "integer" },
+        "privacyPolicyUrl": { "type": "string" },
+        "supportEmail": { "type": "string" },
+        "updatedBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["maintenanceMode", "defaultNoShowGraceMinutes", "maxActiveBookingsPerUser", "privacyPolicyUrl", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-isolated user profile document."
+    },
+    "/users/{userId}/favorites/{businessId}": {
+      "schema": { "$ref": "#/entities/FavoriteBusiness" },
+      "description": "Customer favorite businesses subcollection."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted server-managed Super Admin registry."
+    },
+    "/businesses/{businessId}": {
+      "schema": { "$ref": "#/entities/Business" },
+      "description": "Registered businesses with verification workflow."
+    },
+    "/businesses/{businessId}/services/{serviceId}": {
+      "schema": { "$ref": "#/entities/ServiceItem" },
+      "description": "Services configured by a business owner."
+    },
+    "/businesses/{businessId}/counters/{counterId}": {
+      "schema": { "$ref": "#/entities/Counter" },
+      "description": "Service counters configured by a business owner."
+    },
+    "/businesses/{businessId}/memberships/{memberId}": {
+      "schema": { "$ref": "#/entities/BusinessMembership" },
+      "description": "Verified business owner and staff memberships."
+    },
+    "/queues/{queueId}": {
+      "schema": { "$ref": "#/entities/QueueDocument" },
+      "description": "Date-partitioned live queues per business and service."
+    },
+    "/queues/{queueId}/tokens/{tokenId}": {
+      "schema": { "$ref": "#/entities/TokenDocument" },
+      "description": "Server-authoritative queue tokens."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Customer-private booking records."
+    },
+    "/queueEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/QueueEvent" },
+      "description": "Immutable backend queue state transition events."
+    },
+    "/staffInvitations/{invitationId}": {
+      "schema": { "$ref": "#/entities/StaffInvitation" },
+      "description": "Staff onboarding invitations issued by business owners."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "User-private queue notifications."
+    },
+    "/businessReviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/BusinessReview" },
+      "description": "Customer reviews for verified businesses."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/AbuseReport" },
+      "description": "Abuse and moderation reports."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable platform and admin audit logs."
+    },
+    "/platformSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/PlatformSettings" },
+      "description": "Global platform configuration."
+    }
+  }
+}

@@ -1,0 +1,1116 @@
+package com.example.feature.customer
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.outlined.ConfirmationNumber
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.ConfirmationNumber
+import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PrivacyTip
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.core.common.AppLanguage
+import com.example.core.common.LocalAppStrings
+import com.example.core.common.ThemePreference
+import com.example.core.common.UiState
+import com.example.core.database.LocalAppPreferences
+import com.example.core.designsystem.EmptyStateCard
+import com.example.core.designsystem.ErrorStateCard
+import com.example.core.designsystem.LargeTokenNumberChip
+import com.example.core.designsystem.LoadingStateView
+import com.example.core.designsystem.OfflineStatusBanner
+import com.example.core.designsystem.StatusPill
+import com.example.core.designsystem.StatusTone
+import com.example.core.designsystem.VerifiedBadge
+import com.example.domain.model.AppRole
+import com.example.domain.model.Booking
+import com.example.domain.model.Business
+import com.example.domain.model.BusinessCategory
+import com.example.domain.model.TokenStatus
+import com.example.feature.session.SessionViewModel
+import com.google.firebase.auth.FirebaseUser
+
+private enum class CustomerTab { HOME, TOKENS, DISCOVER, ALERTS, PROFILE }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CustomerWorkspace(
+    firebaseUser: FirebaseUser,
+    sessionViewModel: SessionViewModel,
+    preferences: LocalAppPreferences,
+    isOnline: Boolean,
+    onLanguageChange: (AppLanguage) -> Unit,
+    onThemeChange: (ThemePreference) -> Unit,
+    onDynamicColorChange: (Boolean) -> Unit,
+    onSwitchWorkspace: (AppRole) -> Unit,
+    onSignOut: () -> Unit,
+    onDeleteAccount: () -> Unit
+) {
+    val strings = LocalAppStrings.current
+    var currentTab by remember { mutableStateOf(CustomerTab.HOME) }
+    var selectedBusiness by remember { mutableStateOf<Business?>(null) }
+
+    val profileState by sessionViewModel.userProfile.collectAsStateWithLifecycle()
+    val businessesState by sessionViewModel.verifiedBusinesses.collectAsStateWithLifecycle()
+    val cachedBusinesses by sessionViewModel.cachedBusinesses.collectAsStateWithLifecycle()
+    val favorites by sessionViewModel.favorites.collectAsStateWithLifecycle()
+    val bookingsState by sessionViewModel.bookings.collectAsStateWithLifecycle()
+    val cachedBookings by sessionViewModel.cachedBookings.collectAsStateWithLifecycle()
+    val notificationsState by sessionViewModel.notifications.collectAsStateWithLifecycle()
+    val authorizedRoles by sessionViewModel.authorizedRoles.collectAsStateWithLifecycle()
+
+    val favoriteIds = remember(favorites) { favorites.map { it.businessId }.toSet() }
+
+    if (selectedBusiness != null) {
+        val biz = selectedBusiness!!
+        BackHandler { selectedBusiness = null }
+        CustomerBusinessDetailScreen(
+            business = biz,
+            isFavorite = favoriteIds.contains(biz.id),
+            isOnline = isOnline,
+            sessionViewModel = sessionViewModel,
+            onBack = { selectedBusiness = null },
+            onToggleFavorite = { sessionViewModel.toggleFavorite(biz, favoriteIds.contains(biz.id)) }
+        )
+        return
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        text = when (currentTab) {
+                            CustomerTab.HOME -> strings.appName
+                            CustomerTab.TOKENS -> strings.navMyTokens
+                            CustomerTab.DISCOVER -> strings.navDiscover
+                            CustomerTab.ALERTS -> strings.navNotifications
+                            CustomerTab.PROFILE -> strings.navProfile
+                        },
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                actions = {
+                    if (authorizedRoles.isSuperAdmin) {
+                        IconButton(
+                            onClick = { onSwitchWorkspace(AppRole.SUPER_ADMIN) },
+                            modifier = Modifier.testTag("switch_to_admin_action")
+                        ) {
+                            Icon(Icons.Rounded.AdminPanelSettings, contentDescription = "Super Admin")
+                        }
+                    }
+                    IconButton(
+                        onClick = { onSwitchWorkspace(AppRole.BUSINESS_OWNER) },
+                        modifier = Modifier.testTag("switch_to_business_action")
+                    ) {
+                        Icon(Icons.Rounded.Storefront, contentDescription = "Business Owner Workspace")
+                    }
+                }
+            )
+        },
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(
+                    selected = currentTab == CustomerTab.HOME,
+                    onClick = { currentTab = CustomerTab.HOME },
+                    icon = { Icon(if (currentTab == CustomerTab.HOME) Icons.Rounded.Home else Icons.Outlined.Home, contentDescription = strings.navHome) },
+                    label = { Text(strings.navHome, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    modifier = Modifier.testTag("customer_tab_home")
+                )
+                NavigationBarItem(
+                    selected = currentTab == CustomerTab.TOKENS,
+                    onClick = { currentTab = CustomerTab.TOKENS },
+                    icon = { Icon(if (currentTab == CustomerTab.TOKENS) Icons.Rounded.ConfirmationNumber else Icons.Outlined.ConfirmationNumber, contentDescription = strings.navMyTokens) },
+                    label = { Text(strings.navMyTokens, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    modifier = Modifier.testTag("customer_tab_tokens")
+                )
+                NavigationBarItem(
+                    selected = currentTab == CustomerTab.DISCOVER,
+                    onClick = { currentTab = CustomerTab.DISCOVER },
+                    icon = { Icon(if (currentTab == CustomerTab.DISCOVER) Icons.Rounded.Explore else Icons.Outlined.Explore, contentDescription = strings.navDiscover) },
+                    label = { Text(strings.navDiscover, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    modifier = Modifier.testTag("customer_tab_discover")
+                )
+                NavigationBarItem(
+                    selected = currentTab == CustomerTab.ALERTS,
+                    onClick = { currentTab = CustomerTab.ALERTS },
+                    icon = { Icon(if (currentTab == CustomerTab.ALERTS) Icons.Rounded.Notifications else Icons.Outlined.Notifications, contentDescription = strings.navNotifications) },
+                    label = { Text(strings.navNotifications, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    modifier = Modifier.testTag("customer_tab_alerts")
+                )
+                NavigationBarItem(
+                    selected = currentTab == CustomerTab.PROFILE,
+                    onClick = { currentTab = CustomerTab.PROFILE },
+                    icon = { Icon(if (currentTab == CustomerTab.PROFILE) Icons.Rounded.Person else Icons.Outlined.Person, contentDescription = strings.navProfile) },
+                    label = { Text(strings.navProfile, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    modifier = Modifier.testTag("customer_tab_profile")
+                )
+            }
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            OfflineStatusBanner(isOnline = isOnline)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 720.dp)
+                    .align(Alignment.CenterHorizontally)
+            ) {
+                when (currentTab) {
+                    CustomerTab.HOME -> CustomerHomeTab(
+                        displayName = (profileState as? UiState.Success)?.data?.displayName
+                            ?: firebaseUser.displayName ?: "Customer",
+                        businessesState = businessesState,
+                        cachedBusinesses = cachedBusinesses,
+                        bookingsState = bookingsState,
+                        favoriteIds = favoriteIds,
+                        isOnline = isOnline,
+                        language = preferences.language,
+                        onOpenBusiness = { selectedBusiness = it },
+                        onToggleFavorite = { biz -> sessionViewModel.toggleFavorite(biz, favoriteIds.contains(biz.id)) },
+                        onGoDiscover = { currentTab = CustomerTab.DISCOVER },
+                        onRegisterBusiness = { onSwitchWorkspace(AppRole.BUSINESS_OWNER) }
+                    )
+                    CustomerTab.TOKENS -> CustomerTokensTab(
+                        bookingsState = bookingsState,
+                        cachedBookings = cachedBookings,
+                        isOnline = isOnline,
+                        onDiscoverClick = { currentTab = CustomerTab.DISCOVER }
+                    )
+                    CustomerTab.DISCOVER -> CustomerDiscoverTab(
+                        businessesState = businessesState,
+                        cachedBusinesses = cachedBusinesses,
+                        favoriteIds = favoriteIds,
+                        isOnline = isOnline,
+                        language = preferences.language,
+                        onOpenBusiness = { selectedBusiness = it },
+                        onToggleFavorite = { biz -> sessionViewModel.toggleFavorite(biz, favoriteIds.contains(biz.id)) }
+                    )
+                    CustomerTab.ALERTS -> CustomerNotificationsTab(
+                        notificationsState = notificationsState,
+                        onMarkRead = { sessionViewModel.markNotificationRead(it) }
+                    )
+                    CustomerTab.PROFILE -> CustomerProfileTab(
+                        firebaseUser = firebaseUser,
+                        profileState = profileState,
+                        preferences = preferences,
+                        authorizedRoles = authorizedRoles,
+                        onUpdateProfile = { name, phone, lang, notif ->
+                            sessionViewModel.updateProfile(name, phone, lang, notif)
+                        },
+                        onLanguageChange = onLanguageChange,
+                        onThemeChange = onThemeChange,
+                        onDynamicColorChange = onDynamicColorChange,
+                        onSwitchWorkspace = onSwitchWorkspace,
+                        onSignOut = onSignOut,
+                        onDeleteAccount = onDeleteAccount
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CustomerHomeTab(
+    displayName: String,
+    businessesState: UiState<List<Business>>,
+    cachedBusinesses: List<Business>,
+    bookingsState: UiState<List<Booking>>,
+    favoriteIds: Set<String>,
+    isOnline: Boolean,
+    language: AppLanguage,
+    onOpenBusiness: (Business) -> Unit,
+    onToggleFavorite: (Business) -> Unit,
+    onGoDiscover: () -> Unit,
+    onRegisterBusiness: () -> Unit
+) {
+    val strings = LocalAppStrings.current
+    val activeBookings = (bookingsState as? UiState.Success)?.data.orEmpty().filter {
+        val status = it.statusEnum()
+        status == TokenStatus.WAITING || status == TokenStatus.CALLED ||
+            status == TokenStatus.CHECKED_IN || status == TokenStatus.SERVING
+    }
+
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = Modifier.fillMaxSize().testTag("customer_home_screen")
+    ) {
+        item {
+            Card(
+                shape = MaterialTheme.shapes.extraLarge,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatusPill(label = strings.freeTokenGuarantee, tone = StatusTone.OPEN)
+                    Text(
+                        text = "Welcome, $displayName",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Text(
+                        text = "Every normal QueueLess customer token is 100% free. Browse verified clinics, banks, hospitals, and service centres below.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 4.dp)) {
+                        Button(onClick = onGoDiscover, modifier = Modifier.testTag("home_discover_button")) {
+                            Text(strings.navDiscover)
+                        }
+                        OutlinedButton(onClick = onRegisterBusiness, modifier = Modifier.testTag("home_register_business_button")) {
+                            Text(strings.registerBusinessCta)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (activeBookings.isNotEmpty()) {
+            item {
+                Text("Active Queue Tokens", style = MaterialTheme.typography.titleMedium)
+            }
+            items(activeBookings, key = { it.id }) { booking ->
+                BookingSummaryCard(booking = booking)
+            }
+        }
+
+        item {
+            Text("Institution Categories", style = MaterialTheme.typography.titleMedium)
+            Spacer(modifier = Modifier.height(8.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(BusinessCategory.entries) { cat ->
+                    FilterChip(
+                        selected = false,
+                        onClick = onGoDiscover,
+                        label = { Text(if (language == AppLanguage.BENGALI) cat.bengaliName else cat.displayName) }
+                    )
+                }
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Verified Institutions", style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = onGoDiscover) { Text("View all") }
+            }
+        }
+
+        val resolvedBusinesses = when {
+            !isOnline && cachedBusinesses.isNotEmpty() -> UiState.Success(cachedBusinesses)
+            else -> businessesState
+        }
+
+        when (resolvedBusinesses) {
+            is UiState.Loading -> item { LoadingStateView("Loading verified institutions...") }
+            is UiState.Error -> item {
+                ErrorStateCard(
+                    message = resolvedBusinesses.message,
+                    isPermissionDenied = resolvedBusinesses.isPermissionDenied
+                )
+            }
+            is UiState.Success -> {
+                if (resolvedBusinesses.data.isEmpty()) {
+                    item {
+                        EmptyStateCard(
+                            icon = Icons.Rounded.Storefront,
+                            title = strings.noBusinessesYetTitle,
+                            body = strings.noBusinessesYetBody,
+                            actionLabel = strings.registerBusinessCta,
+                            onAction = onRegisterBusiness
+                        )
+                    }
+                } else {
+                    items(resolvedBusinesses.data.take(8), key = { it.id }) { biz ->
+                        BusinessDiscoveryCard(
+                            business = biz,
+                            isFavorite = favoriteIds.contains(biz.id),
+                            language = language,
+                            onClick = { onOpenBusiness(biz) },
+                            onToggleFavorite = { onToggleFavorite(biz) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CustomerTokensTab(
+    bookingsState: UiState<List<Booking>>,
+    cachedBookings: List<Booking>,
+    isOnline: Boolean,
+    onDiscoverClick: () -> Unit
+) {
+    val strings = LocalAppStrings.current
+    val resolved = if (!isOnline && cachedBookings.isNotEmpty()) UiState.Success(cachedBookings) else bookingsState
+
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxSize().testTag("customer_tokens_screen")
+    ) {
+        when (resolved) {
+            is UiState.Loading -> item { LoadingStateView("Loading your tokens...") }
+            is UiState.Error -> item {
+                ErrorStateCard(message = resolved.message, isPermissionDenied = resolved.isPermissionDenied)
+            }
+            is UiState.Success -> {
+                if (resolved.data.isEmpty()) {
+                    item {
+                        EmptyStateCard(
+                            icon = Icons.Rounded.ConfirmationNumber,
+                            title = strings.noTokensYetTitle,
+                            body = strings.noTokensYetBody,
+                            actionLabel = strings.navDiscover,
+                            onAction = onDiscoverClick
+                        )
+                    }
+                } else {
+                    item {
+                        Text(
+                            text = strings.approximateWaitDisclaimer,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    items(resolved.data, key = { it.id }) { booking ->
+                        BookingSummaryCard(booking = booking)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CustomerDiscoverTab(
+    businessesState: UiState<List<Business>>,
+    cachedBusinesses: List<Business>,
+    favoriteIds: Set<String>,
+    isOnline: Boolean,
+    language: AppLanguage,
+    onOpenBusiness: (Business) -> Unit,
+    onToggleFavorite: (Business) -> Unit
+) {
+    val strings = LocalAppStrings.current
+    var query by remember { mutableStateOf("") }
+    var selectedCategory by remember { mutableStateOf<BusinessCategory?>(null) }
+
+    val resolved = if (!isOnline && cachedBusinesses.isNotEmpty()) UiState.Success(cachedBusinesses) else businessesState
+
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxSize().testTag("customer_discover_screen")
+    ) {
+        item {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text(strings.searchPlaceholder) },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                singleLine = true,
+                shape = MaterialTheme.shapes.medium,
+                modifier = Modifier.fillMaxWidth().testTag("discover_search_input")
+            )
+        }
+        item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item {
+                    FilterChip(
+                        selected = selectedCategory == null,
+                        onClick = { selectedCategory = null },
+                        label = { Text("All") }
+                    )
+                }
+                items(BusinessCategory.entries) { cat ->
+                    FilterChip(
+                        selected = selectedCategory == cat,
+                        onClick = { selectedCategory = if (selectedCategory == cat) null else cat },
+                        label = { Text(if (language == AppLanguage.BENGALI) cat.bengaliName else cat.displayName) }
+                    )
+                }
+            }
+        }
+
+        when (resolved) {
+            is UiState.Loading -> item { LoadingStateView("Searching verified businesses...") }
+            is UiState.Error -> item {
+                ErrorStateCard(message = resolved.message, isPermissionDenied = resolved.isPermissionDenied)
+            }
+            is UiState.Success -> {
+                val filtered = resolved.data.filter { biz ->
+                    val matchesCategory = selectedCategory == null || biz.categoryEnum() == selectedCategory
+                    val q = query.trim().lowercase()
+                    val matchesQuery = q.isEmpty() ||
+                        biz.name.lowercase().contains(q) ||
+                        biz.city.lowercase().contains(q) ||
+                        biz.address.lowercase().contains(q) ||
+                        biz.categoryEnum().displayName.lowercase().contains(q)
+                    matchesCategory && matchesQuery
+                }
+                if (filtered.isEmpty()) {
+                    item {
+                        EmptyStateCard(
+                            icon = Icons.Rounded.Explore,
+                            title = if (query.isBlank() && selectedCategory == null) strings.noBusinessesYetTitle else "No matching businesses",
+                            body = if (query.isBlank() && selectedCategory == null) strings.noBusinessesYetBody else "Try clearing your search or category filter."
+                        )
+                    }
+                } else {
+                    items(filtered, key = { it.id }) { biz ->
+                        BusinessDiscoveryCard(
+                            business = biz,
+                            isFavorite = favoriteIds.contains(biz.id),
+                            language = language,
+                            onClick = { onOpenBusiness(biz) },
+                            onToggleFavorite = { onToggleFavorite(biz) }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CustomerNotificationsTab(
+    notificationsState: UiState<List<com.example.domain.model.NotificationItem>>,
+    onMarkRead: (String) -> Unit
+) {
+    val strings = LocalAppStrings.current
+    val context = LocalContext.current
+    var notifPermissionGranted by remember {
+        mutableStateOf(
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted -> notifPermissionGranted = granted }
+
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxSize().testTag("customer_notifications_screen")
+    ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !notifPermissionGranted) {
+            item {
+                Card(
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Enable Queue Alerts", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Allow notifications so you never miss when your token is called.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Button(
+                            onClick = { permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) },
+                            modifier = Modifier.testTag("enable_notifications_button")
+                        ) { Text("Allow") }
+                    }
+                }
+            }
+        }
+
+        when (notificationsState) {
+            is UiState.Loading -> item { LoadingStateView("Loading alerts...") }
+            is UiState.Error -> item {
+                ErrorStateCard(
+                    message = notificationsState.message,
+                    isPermissionDenied = notificationsState.isPermissionDenied
+                )
+            }
+            is UiState.Success -> {
+                if (notificationsState.data.isEmpty()) {
+                    item {
+                        EmptyStateCard(
+                            icon = Icons.Rounded.Notifications,
+                            title = strings.noNotificationsTitle,
+                            body = strings.noNotificationsBody
+                        )
+                    }
+                } else {
+                    items(notificationsState.data, key = { it.id }) { item ->
+                        Card(
+                            shape = MaterialTheme.shapes.medium,
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (item.read) MaterialTheme.colorScheme.surface
+                                else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                            ),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { if (!item.read) onMarkRead(item.id) }
+                        ) {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(item.title, style = MaterialTheme.typography.titleSmall)
+                                    if (!item.read) StatusPill("NEW", StatusTone.INFO)
+                                }
+                                Text(item.body, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CustomerProfileTab(
+    firebaseUser: FirebaseUser,
+    profileState: UiState<com.example.domain.model.UserProfile?>,
+    preferences: LocalAppPreferences,
+    authorizedRoles: com.example.domain.model.AuthorizedRoles,
+    onUpdateProfile: (String, String?, String, Boolean) -> Unit,
+    onLanguageChange: (AppLanguage) -> Unit,
+    onThemeChange: (ThemePreference) -> Unit,
+    onDynamicColorChange: (Boolean) -> Unit,
+    onSwitchWorkspace: (AppRole) -> Unit,
+    onSignOut: () -> Unit,
+    onDeleteAccount: () -> Unit
+) {
+    val strings = LocalAppStrings.current
+    val profile = (profileState as? UiState.Success)?.data
+    var displayName by remember(profile?.displayName) {
+        mutableStateOf(profile?.displayName ?: firebaseUser.displayName ?: "QueueLess User")
+    }
+    var phone by remember(profile?.phone) { mutableStateOf(profile?.phone.orEmpty()) }
+    var notificationsEnabled by remember(profile?.notificationsEnabled) {
+        mutableStateOf(profile?.notificationsEnabled ?: true)
+    }
+    var showPrivacyDialog by remember { mutableStateOf(false) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
+
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = Modifier.fillMaxSize().testTag("customer_profile_screen")
+    ) {
+        item {
+            Card(
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+            ) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(firebaseUser.email ?: "Signed in with Google", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    OutlinedTextField(
+                        value = displayName,
+                        onValueChange = { displayName = it },
+                        label = { Text("Display Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("profile_name_input")
+                    )
+                    OutlinedTextField(
+                        value = phone,
+                        onValueChange = { phone = it },
+                        label = { Text("Phone (Optional, kept private)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("profile_phone_input")
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Queue Notifications", style = MaterialTheme.typography.bodyLarge)
+                        Switch(checked = notificationsEnabled, onCheckedChange = { notificationsEnabled = it })
+                    }
+                    Button(
+                        onClick = {
+                            onUpdateProfile(displayName, phone, preferences.language.code, notificationsEnabled)
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("save_profile_button")
+                    ) {
+                        Text("Save Profile")
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+            ) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(strings.switchWorkspace, style = MaterialTheme.typography.titleMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { onSwitchWorkspace(AppRole.BUSINESS_OWNER) },
+                            modifier = Modifier.weight(1f).testTag("profile_switch_owner")
+                        ) {
+                            Icon(Icons.Rounded.Storefront, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(strings.roleBusinessOwner, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        if (authorizedRoles.staffMembershipsCount > 0) {
+                            OutlinedButton(
+                                onClick = { onSwitchWorkspace(AppRole.STAFF) },
+                                modifier = Modifier.weight(1f).testTag("profile_switch_staff")
+                            ) {
+                                Icon(Icons.Rounded.Badge, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(strings.roleStaff)
+                            }
+                        }
+                    }
+                    if (authorizedRoles.isSuperAdmin) {
+                        Button(
+                            onClick = { onSwitchWorkspace(AppRole.SUPER_ADMIN) },
+                            modifier = Modifier.fillMaxWidth().testTag("profile_switch_admin")
+                        ) {
+                            Icon(Icons.Rounded.AdminPanelSettings, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Open ${strings.roleSuperAdmin} Console")
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(
+                shape = MaterialTheme.shapes.large,
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+            ) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(strings.languageLabel, style = MaterialTheme.typography.titleSmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AppLanguage.entries.forEach { lang ->
+                            FilterChip(
+                                selected = preferences.language == lang,
+                                onClick = { onLanguageChange(lang) },
+                                label = { Text(lang.nativeLabel) },
+                                modifier = Modifier.testTag("profile_lang_${lang.code}")
+                            )
+                        }
+                    }
+                    Text(strings.appearanceLabel, style = MaterialTheme.typography.titleSmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ThemePreference.entries.forEach { pref ->
+                            FilterChip(
+                                selected = preferences.themePreference == pref,
+                                onClick = { onThemeChange(pref) },
+                                label = { Text(pref.name.lowercase().replaceFirstChar { it.uppercase() }) }
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(strings.dynamicColorLabel, style = MaterialTheme.typography.bodyMedium)
+                        Switch(checked = preferences.dynamicColor, onCheckedChange = onDynamicColorChange)
+                    }
+                }
+            }
+        }
+
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(
+                    onClick = { showPrivacyDialog = true },
+                    modifier = Modifier.fillMaxWidth().testTag("privacy_policy_button")
+                ) {
+                    Icon(Icons.Rounded.PrivacyTip, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(strings.privacyPolicyLabel)
+                }
+                OutlinedButton(
+                    onClick = onSignOut,
+                    modifier = Modifier.fillMaxWidth().testTag("sign_out_button")
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(strings.signOut)
+                }
+                TextButton(
+                    onClick = { showDeleteDialog = true },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.fillMaxWidth().testTag("delete_account_button")
+                ) {
+                    Icon(Icons.Rounded.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(strings.deleteAccount)
+                }
+            }
+        }
+    }
+
+    if (showPrivacyDialog) {
+        AlertDialog(
+            onDismissRequest = { showPrivacyDialog = false },
+            title = { Text("Privacy & Data Protection") },
+            text = {
+                Text(
+                    "QueueLess collects only the minimum information required for verified authentication and queue tickets. " +
+                        "Your phone number and email are strictly isolated by Firestore Security Rules and never visible to other customers. " +
+                        "Public queue displays never show medical diagnoses or personal details. You may delete your account and profile data at any time."
+                )
+            },
+            confirmButton = { TextButton(onClick = { showPrivacyDialog = false }) { Text("Close") } }
+        )
+    }
+
+    if (showDeleteDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteDialog = false },
+            title = { Text("Delete Account Permanently?") },
+            text = { Text("This deletes your QueueLess profile document and Firebase authentication account. This action cannot be undone.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteDialog = false
+                        onDeleteAccount()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { showDeleteDialog = false }) { Text("Cancel") } }
+        )
+    }
+}
+
+@Composable
+private fun BusinessDiscoveryCard(
+    business: Business,
+    isFavorite: Boolean,
+    language: AppLanguage,
+    onClick: () -> Unit,
+    onToggleFavorite: () -> Unit
+) {
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .testTag("business_card_${business.id}")
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                VerifiedBadge()
+                IconButton(onClick = onToggleFavorite) {
+                    Icon(
+                        imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+                        contentDescription = if (isFavorite) "Remove from favourites" else "Add to favourites",
+                        tint = if (isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Text(business.name, style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                StatusPill(
+                    label = if (language == AppLanguage.BENGALI) business.categoryEnum().bengaliName
+                    else business.categoryEnum().displayName,
+                    tone = StatusTone.INFO
+                )
+                StatusPill(
+                    label = if (business.acceptingTokens) "Accepting Tokens" else "Paused",
+                    tone = if (business.acceptingTokens) StatusTone.OPEN else StatusTone.PAUSED
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(Icons.Rounded.LocationOn, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("${business.address}, ${business.city}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(business.openingHoursSummary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BookingSummaryCard(booking: Booking) {
+    val tone = when (booking.statusEnum()) {
+        TokenStatus.WAITING, TokenStatus.CHECKED_IN -> StatusTone.INFO
+        TokenStatus.CALLED, TokenStatus.SERVING -> StatusTone.OPEN
+        TokenStatus.SKIPPED, TokenStatus.TRANSFERRED -> StatusTone.PAUSED
+        TokenStatus.SERVED -> StatusTone.NEUTRAL
+        TokenStatus.CANCELLED, TokenStatus.NO_SHOW -> StatusTone.CLOSED
+    }
+    Card(
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                StatusPill(label = booking.status, tone = tone)
+                Text(booking.businessName, style = MaterialTheme.typography.titleMedium)
+                Text(booking.serviceName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Ref: ${booking.qrTokenReference} • ${booking.dateKey}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            LargeTokenNumberChip(tokenDisplay = booking.displayToken, label = "TOKEN")
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CustomerBusinessDetailScreen(
+    business: Business,
+    isFavorite: Boolean,
+    isOnline: Boolean,
+    sessionViewModel: SessionViewModel,
+    onBack: () -> Unit,
+    onToggleFavorite: () -> Unit
+) {
+    val services by remember(business.id) {
+        sessionViewModel.observeCustomerServices(business.id)
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+
+    var showReportDialog by remember { mutableStateOf(false) }
+    var reportReason by remember { mutableStateOf("") }
+    var reportDetails by remember { mutableStateOf("") }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(business.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = {
+                    IconButton(onClick = onBack, modifier = Modifier.testTag("detail_back_button")) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = onToggleFavorite) {
+                        Icon(
+                            if (isFavorite) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder,
+                            contentDescription = "Toggle favourite"
+                        )
+                    }
+                    IconButton(onClick = { showReportDialog = true }, modifier = Modifier.testTag("report_business_button")) {
+                        Icon(Icons.Rounded.Flag, contentDescription = "Report issue")
+                    }
+                }
+            )
+        }
+    ) { innerPadding ->
+        LazyColumn(
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier.fillMaxSize().padding(innerPadding)
+        ) {
+            item { OfflineStatusBanner(isOnline = isOnline) }
+            item {
+                Card(
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
+                ) {
+                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        VerifiedBadge()
+                        Text(business.name, style = MaterialTheme.typography.headlineSmall)
+                        if (!business.description.isNullOrBlank()) {
+                            Text(business.description, style = MaterialTheme.typography.bodyMedium)
+                        }
+                        Text("Address: ${business.address}, ${business.city}", style = MaterialTheme.typography.bodyMedium)
+                        Text("Hours: ${business.openingHoursSummary} (${business.timezone})", style = MaterialTheme.typography.bodyMedium)
+                        Text("Policy: ${business.schedulingPolicyEnum().label} • Max ${business.maxActiveTokensPerCustomer} active token(s)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            item {
+                Text("Available Services", style = MaterialTheme.typography.titleMedium)
+            }
+            if (services.isEmpty()) {
+                item {
+                    EmptyStateCard(
+                        icon = Icons.Rounded.Schedule,
+                        title = "No active services published",
+                        body = "This business has not activated any queue services yet."
+                    )
+                }
+            } else {
+                items(services, key = { it.id }) { svc ->
+                    Card(
+                        shape = MaterialTheme.shapes.medium,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(svc.name, style = MaterialTheme.typography.titleMedium)
+                                StatusPill("Prefix ${svc.tokenPrefix}", StatusTone.INFO)
+                            }
+                            Text(
+                                "Configured avg: ~${svc.estimatedDurationMinutes} min/person • Capacity ${svc.maxDailyTokens}/day",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "Authoritative token booking is executed server-side via Firebase Cloud Functions (`createToken`) to prevent duplicate sequences. Deploy `functions/` to enable live token issuance.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(10.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showReportDialog) {
+        AlertDialog(
+            onDismissRequest = { showReportDialog = false },
+            title = { Text("Report Business") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = reportReason,
+                        onValueChange = { reportReason = it },
+                        label = { Text("Reason (min 3 chars)") },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = reportDetails,
+                        onValueChange = { reportDetails = it },
+                        label = { Text("Details (optional)") }
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        sessionViewModel.submitAbuseReport("BUSINESS", business.id, reportReason, reportDetails)
+                        showReportDialog = false
+                        reportReason = ""
+                        reportDetails = ""
+                    },
+                    enabled = reportReason.trim().length >= 3
+                ) { Text("Submit") }
+            },
+            dismissButton = { TextButton(onClick = { showReportDialog = false }) { Text("Cancel") } }
+        )
+    }
+}
