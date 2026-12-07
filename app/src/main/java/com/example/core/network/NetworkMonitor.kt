@@ -15,12 +15,12 @@ class NetworkMonitor(context: Context) {
     private val connectivityManager =
         appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
 
-    fun isCurrentlyOnline(): Boolean {
+    fun isCurrentlyOnline(): Boolean = runCatching {
         val activeNetwork = connectivityManager.activeNetwork ?: return false
         val caps = connectivityManager.getNetworkCapabilities(activeNetwork) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
             caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-    }
+    }.getOrDefault(true)
 
     val isOnlineFlow: Flow<Boolean> = callbackFlow {
         trySend(isCurrentlyOnline())
@@ -48,13 +48,14 @@ class NetworkMonitor(context: Context) {
         val request = NetworkRequest.Builder()
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .build()
-        connectivityManager.registerNetworkCallback(request, callback)
+        val registered = runCatching {
+            connectivityManager.registerNetworkCallback(request, callback)
+            true
+        }.getOrDefault(false)
 
         awaitClose {
-            try {
-                connectivityManager.unregisterNetworkCallback(callback)
-            } catch (_: Exception) {
-                // Already unregistered
+            if (registered) {
+                runCatching { connectivityManager.unregisterNetworkCallback(callback) }
             }
         }
     }.distinctUntilChanged()

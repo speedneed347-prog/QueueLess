@@ -43,6 +43,7 @@ import com.example.ui.theme.QueueLessTheme
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -69,13 +70,21 @@ private fun QueueLessRootApp(appContainer: AppContainer) {
         .collectAsStateWithLifecycle(initialValue = LocalAppPreferences())
     val isOnline by appContainer.networkMonitor.isOnlineFlow
         .collectAsStateWithLifecycle(initialValue = appContainer.networkMonitor.isCurrentlyOnline())
-    val currentUser by AuthManager.authStateFlow(Firebase.auth)
-        .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+    val firebaseReady = appContainer.isFirebaseConfigured
+    val authFlow = remember(firebaseReady) {
+        if (firebaseReady) AuthManager.authStateFlow(Firebase.auth) else flowOf(null)
+    }
+    val initialUser = remember(firebaseReady) {
+        if (firebaseReady) Firebase.auth.currentUser else null
+    }
+    val currentUser by authFlow.collectAsStateWithLifecycle(initialValue = initialUser)
 
-    var autoSignInChecked by remember { mutableStateOf(Firebase.auth.currentUser != null) }
+    var autoSignInChecked by remember(firebaseReady) {
+        mutableStateOf(!firebaseReady || initialUser != null)
+    }
 
-    LaunchedEffect(Unit) {
-        if (!autoSignInChecked) {
+    LaunchedEffect(firebaseReady) {
+        if (firebaseReady && !autoSignInChecked) {
             AuthManager.attemptAutoSignIn(
                 context = context,
                 credentialManager = credentialManager,
@@ -105,6 +114,7 @@ private fun QueueLessRootApp(appContainer: AppContainer) {
             )
             user == null -> SignInScreen(
                 isOnline = isOnline,
+                firebaseConfigured = firebaseReady,
                 currentLanguage = preferences.language,
                 onLanguageChange = { lang ->
                     scope.launch { appContainer.preferencesRepository.setLanguage(lang) }

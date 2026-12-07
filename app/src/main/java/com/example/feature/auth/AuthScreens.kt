@@ -232,6 +232,7 @@ fun OnboardingScreen(
 @Composable
 fun SignInScreen(
     isOnline: Boolean,
+    firebaseConfigured: Boolean = true,
     currentLanguage: AppLanguage,
     onLanguageChange: (AppLanguage) -> Unit,
     onAuthSuccess: (FirebaseUser) -> Unit
@@ -363,6 +364,23 @@ fun SignInScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+
+                        if (!firebaseConfigured) {
+                            Surface(
+                                shape = MaterialTheme.shapes.small,
+                                color = StatusClosedContainer,
+                                contentColor = StatusClosedRed,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("firebase_config_missing_banner")
+                            ) {
+                                Text(
+                                    text = "Firebase config missing in this build (app/google-services.json). Add google-services.json for project gen-lang-client-0824340441 to app/ and rebuild, or export the APK directly from AI Studio.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(12.dp)
+                                )
+                            }
+                        }
 
                         if (errorMessage != null) {
                             Surface(

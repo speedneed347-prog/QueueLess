@@ -13,6 +13,7 @@ import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
@@ -42,6 +43,11 @@ object AuthManager {
         awaitClose { auth.removeAuthStateListener(listener) }
     }
 
+    fun isFirebaseInitialized(context: Context): Boolean = runCatching {
+        FirebaseApp.getApps(context.applicationContext).isNotEmpty() ||
+            FirebaseApp.initializeApp(context.applicationContext) != null
+    }.getOrDefault(false)
+
     fun attemptAutoSignIn(
         context: Context,
         credentialManager: CredentialManager,
@@ -49,6 +55,10 @@ object AuthManager {
         onAuthSuccess: (FirebaseUser) -> Unit,
         onUnauthenticated: () -> Unit
     ) {
+        if (!isFirebaseInitialized(context)) {
+            onUnauthenticated()
+            return
+        }
         val existing = Firebase.auth.currentUser
         if (existing != null) {
             onAuthSuccess(existing)
@@ -100,6 +110,10 @@ object AuthManager {
         onAuthError: (String) -> Unit,
         onAuthCancelled: () -> Unit
     ) {
+        if (!isFirebaseInitialized(context)) {
+            onAuthError("Firebase is not configured in this APK (missing app/google-services.json). Add google-services.json and rebuild, or export the APK from AI Studio.")
+            return
+        }
         val clientId = resolveDefaultWebClientId(context)
         if (clientId == null) {
             onAuthError("Google Sign-In configuration missing (default_web_client_id not found). Add app/google-services.json and rebuild.")

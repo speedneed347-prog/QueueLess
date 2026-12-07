@@ -10,28 +10,41 @@ import com.example.data.repository.BookingRepository
 import com.example.data.repository.BusinessRepository
 import com.example.data.repository.NotificationRepository
 import com.example.data.repository.UserRepository
+import com.google.firebase.FirebaseApp
 import com.google.firebase.firestore.FirebaseFirestore
 
 class AppContainer(context: Context) {
     private val appContext = context.applicationContext
 
+    val isFirebaseConfigured: Boolean = runCatching {
+        FirebaseApp.getApps(appContext).isNotEmpty() || FirebaseApp.initializeApp(appContext) != null
+    }.getOrDefault(false)
+
     // CRITICAL: Always resolve the provisioned named database ID from firebase_applet_config.xml
     val firestoreDatabaseId: String = appContext.getString(R.string.firestore_database_id)
-    val firestore: FirebaseFirestore = FirebaseFirestore.getInstance(firestoreDatabaseId)
+    val firestore: FirebaseFirestore by lazy {
+        FirebaseFirestore.getInstance(firestoreDatabaseId)
+    }
 
-    val localDatabase: QueueLessDatabase = QueueLessDatabase.getInstance(appContext)
+    val localDatabase: QueueLessDatabase by lazy {
+        QueueLessDatabase.getInstance(appContext)
+    }
     val preferencesRepository: UserPreferencesRepository = UserPreferencesRepository(appContext)
     val networkMonitor: NetworkMonitor = NetworkMonitor(appContext)
 
-    val userRepository: UserRepository = UserRepository(firestore)
-    val businessRepository: BusinessRepository = BusinessRepository(
-        db = firestore,
-        cachedBusinessDao = localDatabase.cachedBusinessDao()
-    )
-    val bookingRepository: BookingRepository = BookingRepository(
-        db = firestore,
-        cachedBookingDao = localDatabase.cachedBookingDao()
-    )
-    val notificationRepository: NotificationRepository = NotificationRepository(firestore)
-    val adminRepository: AdminRepository = AdminRepository(firestore)
+    val userRepository: UserRepository by lazy { UserRepository(firestore) }
+    val businessRepository: BusinessRepository by lazy {
+        BusinessRepository(
+            db = firestore,
+            cachedBusinessDao = localDatabase.cachedBusinessDao()
+        )
+    }
+    val bookingRepository: BookingRepository by lazy {
+        BookingRepository(
+            db = firestore,
+            cachedBookingDao = localDatabase.cachedBookingDao()
+        )
+    }
+    val notificationRepository: NotificationRepository by lazy { NotificationRepository(firestore) }
+    val adminRepository: AdminRepository by lazy { AdminRepository(firestore) }
 }
