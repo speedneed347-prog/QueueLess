@@ -11,6 +11,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -51,6 +53,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -86,6 +89,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -105,10 +109,16 @@ import com.example.core.designsystem.StatusTone
 import com.example.core.designsystem.VerifiedBadge
 import com.example.core.location.GeoPointData
 import com.example.core.location.LocationHelper
+import com.example.domain.engine.BusinessCategoryBlueprints
+import com.example.domain.engine.SlotAvailabilityEngine
 import com.example.domain.model.AppRole
 import com.example.domain.model.Booking
 import com.example.domain.model.Business
 import com.example.domain.model.BusinessCategory
+import com.example.domain.model.BusinessFeature
+import com.example.domain.model.ServiceItem
+import com.example.domain.model.SlotBooking
+import com.example.domain.model.SlotBookingStatus
 import com.example.domain.model.TokenStatus
 import com.example.feature.session.SessionViewModel
 import com.google.firebase.auth.FirebaseUser
@@ -184,6 +194,7 @@ fun CustomerWorkspace(
     val cachedBusinesses by sessionViewModel.cachedBusinesses.collectAsStateWithLifecycle()
     val favorites by sessionViewModel.favorites.collectAsStateWithLifecycle()
     val bookingsState by sessionViewModel.bookings.collectAsStateWithLifecycle()
+    val slotBookingsState by sessionViewModel.customerSlotBookings.collectAsStateWithLifecycle()
     val cachedBookings by sessionViewModel.cachedBookings.collectAsStateWithLifecycle()
     val notificationsState by sessionViewModel.notifications.collectAsStateWithLifecycle()
     val authorizedRoles by sessionViewModel.authorizedRoles.collectAsStateWithLifecycle()
@@ -312,8 +323,12 @@ fun CustomerWorkspace(
                     )
                     CustomerTab.TOKENS -> CustomerTokensTab(
                         bookingsState = bookingsState,
+                        slotBookingsState = slotBookingsState,
                         cachedBookings = cachedBookings,
+                        knownBusinesses = (businessesState as? UiState.Success)?.data.orEmpty(),
+                        language = preferences.language,
                         isOnline = isOnline,
+                        sessionViewModel = sessionViewModel,
                         onDiscoverClick = { currentTab = CustomerTab.DISCOVER }
                     )
                     CustomerTab.DISCOVER -> CustomerDiscoverTab(
@@ -586,48 +601,150 @@ private fun CustomerHomeTab(
 @Composable
 private fun CustomerTokensTab(
     bookingsState: UiState<List<Booking>>,
+    slotBookingsState: UiState<List<SlotBooking>>,
     cachedBookings: List<Booking>,
+    knownBusinesses: List<Business>,
+    language: AppLanguage,
     isOnline: Boolean,
+    sessionViewModel: SessionViewModel,
     onDiscoverClick: () -> Unit
 ) {
     val strings = LocalAppStrings.current
-    val resolved = if (!isOnline && cachedBookings.isNotEmpty()) UiState.Success(cachedBookings) else bookingsState
+    val isBn = language == AppLanguage.BENGALI
+    val resolvedTokens = if (!isOnline && cachedBookings.isNotEmpty()) UiState.Success(cachedBookings) else bookingsState
+    val slotBookings = (slotBookingsState as? UiState.Success)?.data.orEmpty()
+    val queueTokens = (resolvedTokens as? UiState.Success)?.data.orEmpty()
+
+    var rescheduleTarget by remember { mutableStateOf<SlotBooking?>(null) }
+    var cancelTarget by remember { mutableStateOf<SlotBooking?>(null) }
 
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize().testTag("customer_tokens_screen")
     ) {
-        when (resolved) {
-            is UiState.Loading -> item { LoadingStateView("Loading your tokens...") }
-            is UiState.Error -> item {
-                ErrorStateCard(message = resolved.message, isPermissionDenied = resolved.isPermissionDenied)
+        if (slotBookingsState is UiState.Loading && resolvedTokens is UiState.Loading) {
+            item { LoadingStateView("Loading your bookings & tokens...") }
+        } else if (slotBookings.isEmpty() && queueTokens.isEmpty()) {
+            item {
+                EmptyStateCard(
+                    icon = Icons.Rounded.ConfirmationNumber,
+                    title = if (isBn) "কোনো বুকিং বা টোকেন নেই" else strings.noTokensYetTitle,
+                    body = if (isBn) "যেকোনো যাচাইকৃত ব্যবসা বেছে নিয়ে অ্যাপয়েন্টমেন্ট, রুম, টেবিল বা অর্ডার বুক করুন।" else strings.noTokensYetBody,
+                    actionLabel = strings.navDiscover,
+                    onAction = onDiscoverClick
+                )
             }
-            is UiState.Success -> {
-                if (resolved.data.isEmpty()) {
-                    item {
-                        EmptyStateCard(
-                            icon = Icons.Rounded.ConfirmationNumber,
-                            title = strings.noTokensYetTitle,
-                            body = strings.noTokensYetBody,
-                            actionLabel = strings.navDiscover,
-                            onAction = onDiscoverClick
-                        )
+        } else {
+            if (slotBookings.isNotEmpty()) {
+                item {
+                    Text(
+                        if (isBn) "আমার বুকিং ও অর্ডারসমূহ (${slotBookings.size})" else "My Bookings & Orders (${slotBookings.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                items(slotBookings, key = { "slot_${it.id}" }) { booking ->
+                    val st = booking.statusEnum()
+                    val tone = when (st) {
+                        SlotBookingStatus.PENDING -> StatusTone.PAUSED
+                        SlotBookingStatus.CONFIRMED, SlotBookingStatus.CHECKED_IN, SlotBookingStatus.IN_PROGRESS -> StatusTone.OPEN
+                        SlotBookingStatus.COMPLETED -> StatusTone.NEUTRAL
+                        SlotBookingStatus.CANCELLED -> StatusTone.CLOSED
                     }
-                } else {
-                    item {
-                        Text(
-                            text = strings.approximateWaitDisclaimer,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    items(resolved.data, key = { it.id }) { booking ->
-                        BookingSummaryCard(booking = booking)
+                    Card(
+                        shape = MaterialTheme.shapes.large,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text(booking.businessName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                StatusPill(if (isBn) st.bengaliLabel else st.label, tone)
+                            }
+                            Text(
+                                "${booking.serviceName} • ${if (isBn) booking.bookingTypeEnum().bengaliLabel else booking.bookingTypeEnum().label}",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Text(
+                                "${booking.dateKey}${booking.checkOutDateKey?.let { " → $it" } ?: ""} • " +
+                                    "${SlotAvailabilityEngine.formatMinutes(booking.startMinute.toInt())} - ${SlotAvailabilityEngine.formatMinutes(booking.endMinute.toInt())} • Qty ${booking.quantity}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (!booking.staffName.isNullOrBlank()) {
+                                Text("Assigned: ${booking.staffName}", style = MaterialTheme.typography.bodySmall)
+                            }
+                            if (booking.totalPrice > 0.0) {
+                                Text("Total: ${String.format("%.0f", booking.totalPrice)} (${booking.paymentStatusEnum().label})", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                            }
+                            if (booking.canCustomerModify()) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+                                    OutlinedButton(
+                                        onClick = { rescheduleTarget = booking },
+                                        enabled = isOnline,
+                                        modifier = Modifier.testTag("reschedule_booking_${booking.id}")
+                                    ) { Text(if (isBn) "সময় পরিবর্তন" else "Reschedule") }
+                                    TextButton(
+                                        onClick = { cancelTarget = booking },
+                                        enabled = isOnline,
+                                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                        modifier = Modifier.testTag("cancel_booking_${booking.id}")
+                                    ) { Text(if (isBn) "বাতিল করুন" else "Cancel") }
+                                }
+                            }
+                        }
                     }
                 }
             }
+
+            if (queueTokens.isNotEmpty()) {
+                item {
+                    Text(
+                        if (isBn) "লাইভ কিউ টোকেন" else "Queue Tokens",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = strings.approximateWaitDisclaimer,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                items(queueTokens, key = { "tok_${it.id}" }) { booking ->
+                    BookingSummaryCard(booking = booking)
+                }
+            }
         }
+    }
+
+    rescheduleTarget?.let { target ->
+        RescheduleBookingDialog(
+            booking = target,
+            business = knownBusinesses.firstOrNull { it.id == target.businessId },
+            isOnline = isOnline,
+            sessionViewModel = sessionViewModel,
+            onDismiss = { rescheduleTarget = null }
+        )
+    }
+
+    cancelTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { cancelTarget = null },
+            title = { Text("Cancel Booking?") },
+            text = { Text("Cancel your booking for ${target.serviceName} at ${target.businessName} on ${target.dateKey}?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        sessionViewModel.cancelSlotBooking(target)
+                        cancelTarget = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) { Text("Cancel Booking") }
+            },
+            dismissButton = { TextButton(onClick = { cancelTarget = null }) { Text("Keep") } }
+        )
     }
 }
 
@@ -1143,8 +1260,16 @@ private fun BusinessDiscoveryCard(
                     tone = StatusTone.INFO
                 )
                 StatusPill(
-                    label = if (business.acceptingTokens) "Accepting Tokens" else "Paused",
-                    tone = if (business.acceptingTokens) StatusTone.OPEN else StatusTone.PAUSED
+                    label = when {
+                        business.isTemporarilyClosedNow() -> if (isBengali) "সাময়িকভাবে বন্ধ" else "Temporarily Closed"
+                        business.acceptingTokens -> if (isBengali) "খোলা আছে" else "Open"
+                        else -> if (isBengali) "বিরতি" else "Paused"
+                    },
+                    tone = when {
+                        business.isTemporarilyClosedNow() -> StatusTone.CLOSED
+                        business.acceptingTokens -> StatusTone.OPEN
+                        else -> StatusTone.PAUSED
+                    }
                 )
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1215,7 +1340,7 @@ private fun BookingSummaryCard(booking: Booking) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun CustomerBusinessDetailScreen(
     business: Business,
@@ -1229,13 +1354,24 @@ private fun CustomerBusinessDetailScreen(
 ) {
     val context = LocalContext.current
     val isBengali = language == AppLanguage.BENGALI
+    val blueprint = remember(business.category) { BusinessCategoryBlueprints.forCategory(business.categoryEnum()) }
+    val hasBooking = BusinessCategoryBlueprints.hasFeature(business, BusinessFeature.BOOKING) ||
+        BusinessCategoryBlueprints.hasFeature(business, BusinessFeature.DELIVERY)
+    val hasReviews = BusinessCategoryBlueprints.hasFeature(business, BusinessFeature.REVIEWS)
+    val currency = business.effectiveCurrencySymbol()
+
     val distanceKm = remember(customerLocation, business.latitude, business.longitude) {
         LocationHelper.distanceToBusinessKm(customerLocation, business)
     }
     val services by remember(business.id) {
         sessionViewModel.observeCustomerServices(business.id)
     }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val reviews by remember(business.id) {
+        sessionViewModel.observeBusinessReviews(business.id)
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
 
+    var bookingService by remember { mutableStateOf<ServiceItem?>(null) }
+    var showReviewDialog by remember { mutableStateOf(false) }
     var showReportDialog by remember { mutableStateOf(false) }
     var reportReason by remember { mutableStateOf("") }
     var reportDetails by remember { mutableStateOf("") }
@@ -1276,11 +1412,18 @@ private fun CustomerBusinessDetailScreen(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
                 ) {
                     Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             VerifiedBadge()
+                            StatusPill(
+                                label = if (isBengali) business.categoryEnum().bengaliName else business.categoryEnum().displayName,
+                                tone = StatusTone.INFO
+                            )
+                            if (business.isTemporarilyClosedNow()) {
+                                StatusPill(if (isBengali) "সাময়িকভাবে বন্ধ" else "Temporarily Closed", StatusTone.CLOSED)
+                            }
                             if (distanceKm != null) {
                                 StatusPill(
                                     label = LocationHelper.formatDistance(distanceKm, isBengali),
@@ -1288,13 +1431,28 @@ private fun CustomerBusinessDetailScreen(
                                 )
                             }
                         }
-                        Text(business.name, style = MaterialTheme.typography.headlineSmall)
+                        Text(business.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                         if (!business.description.isNullOrBlank()) {
                             Text(business.description, style = MaterialTheme.typography.bodyMedium)
                         }
                         Text("Address: ${business.address}, ${business.city}", style = MaterialTheme.typography.bodyMedium)
-                        Text("Hours: ${business.openingHoursSummary} (${business.timezone})", style = MaterialTheme.typography.bodyMedium)
-                        Text("Policy: ${business.schedulingPolicyEnum().label} • Max ${business.maxActiveTokensPerCustomer} active token(s)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "Hours: ${business.effectiveWorkingDays().joinToString(", ")} • ${business.effectiveOpenTime()} - ${business.effectiveCloseTime()}",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        if (!business.contactPhone.isNullOrBlank()) {
+                            Text("Phone: ${business.contactPhone}", style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (!business.paymentInstructions.isNullOrBlank()) {
+                            Text("Payment: ${business.paymentInstructions}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                        }
+                        if (!business.customFeatures.isNullOrEmpty()) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                business.customFeatures.forEach { cf ->
+                                    StatusPill(cf, StatusTone.NEUTRAL)
+                                }
+                            }
+                        }
 
                         Spacer(modifier = Modifier.height(4.dp))
                         Button(
@@ -1310,31 +1468,27 @@ private fun CustomerBusinessDetailScreen(
                                 else "Get Directions in Google Maps"
                             )
                         }
-                        Text(
-                            text = if (isBengali) {
-                                "আপনার বর্তমান লোকেশন থেকে এই সেবা কেন্দ্রের সরাসরি রাস্তা গুগল ম্যাপে খুলে যাবে।"
-                            } else {
-                                "Opens Google Maps with turn-by-turn directions directly from your current location."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                 }
             }
             item {
-                Text("Available Services", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    if (isBengali) blueprint.catalogTitleBn else blueprint.catalogTitleEn,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
             }
             if (services.isEmpty()) {
                 item {
                     EmptyStateCard(
                         icon = Icons.Rounded.Schedule,
-                        title = "No active services published",
-                        body = "This business has not activated any queue services yet."
+                        title = "No active offerings published",
+                        body = "This business has not published items in its catalog yet."
                     )
                 }
             } else {
                 items(services, key = { it.id }) { svc ->
+                    val availableNow = svc.isCurrentlyAvailable() && !business.isTemporarilyClosedNow()
                     Card(
                         shape = MaterialTheme.shapes.medium,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -1344,32 +1498,124 @@ private fun CustomerBusinessDetailScreen(
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(svc.name, style = MaterialTheme.typography.titleMedium)
-                                StatusPill("Prefix ${svc.tokenPrefix}", StatusTone.INFO)
-                            }
-                            Text(
-                                "Configured avg: ~${svc.estimatedDurationMinutes} min/person • Capacity ${svc.maxDailyTokens}/day",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = "Authoritative token booking is executed server-side via Firebase Cloud Functions (`createToken`) to prevent duplicate sequences. Deploy `functions/` to enable live token issuance.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    modifier = Modifier.padding(10.dp)
+                                Text(svc.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                StatusPill(
+                                    label = if (svc.isCurrentlyAvailable()) (if (isBengali) "উপলব্ধ" else "Available")
+                                    else (if (isBengali) "স্টক শেষ" else "Out of Stock"),
+                                    tone = if (svc.isCurrentlyAvailable()) StatusTone.OPEN else StatusTone.CLOSED
                                 )
+                            }
+                            if (!svc.description.isNullOrBlank()) {
+                                Text(svc.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (svc.offerPrice != null && svc.price != null && svc.offerPrice < svc.price) {
+                                    Text("$currency${svc.offerPrice}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                    Text("$currency${svc.price}", style = MaterialTheme.typography.bodySmall, textDecoration = TextDecoration.LineThrough, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                } else if (svc.price != null && svc.price > 0.0) {
+                                    Text("$currency${svc.price}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                }
+                                Text(
+                                    buildString {
+                                        append("~${svc.estimatedDurationMinutes} min")
+                                        if (!svc.unitLabel.isNullOrBlank()) append(" • ${svc.unitLabel}")
+                                        if (svc.stockQuantity != null) append(" • Stock: ${svc.stockQuantity}")
+                                        if (!svc.assignedStaffName.isNullOrBlank()) append(" • ${svc.assignedStaffName}")
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            if (hasBooking) {
+                                Button(
+                                    onClick = { bookingService = svc },
+                                    enabled = isOnline && availableNow,
+                                    modifier = Modifier.fillMaxWidth().testTag("book_service_${svc.id}")
+                                ) {
+                                    Text(
+                                        when {
+                                            business.isTemporarilyClosedNow() -> if (isBengali) "সাময়িকভাবে বন্ধ" else "Temporarily Closed"
+                                            !svc.isCurrentlyAvailable() -> if (isBengali) "বর্তমানে অনুপলব্ধ" else "Currently Unavailable"
+                                            else -> if (isBengali) "${blueprint.defaultBookingType.bengaliLabel} করুন" else "Book ${blueprint.defaultBookingType.label}"
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (hasReviews) {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(Icons.Rounded.Star, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            val avgLabel = if (reviews.isNotEmpty()) {
+                                String.format("%.1f (%d)", reviews.map { it.rating.toDouble() }.average(), reviews.size)
+                            } else "No ratings yet"
+                            Text(
+                                if (isBengali) "গ্রাহক রিভিউ • $avgLabel" else "Reviews • $avgLabel",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = { showReviewDialog = true },
+                            enabled = isOnline,
+                            modifier = Modifier.testTag("write_review_button")
+                        ) { Text(if (isBengali) "রিভিউ দিন" else "Write Review") }
+                    }
+                }
+                items(reviews.take(10), key = { it.id }) { rev ->
+                    Card(
+                        shape = MaterialTheme.shapes.medium,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(rev.authorName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                StatusPill("${rev.rating} ★", StatusTone.OPEN)
+                            }
+                            if (!rev.comment.isNullOrBlank()) {
+                                Text(rev.comment, style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     }
                 }
             }
         }
+    }
+
+    bookingService?.let { svc ->
+        CustomerBookingDialog(
+            business = business,
+            service = svc,
+            language = language,
+            isOnline = isOnline,
+            sessionViewModel = sessionViewModel,
+            onDismiss = { bookingService = null }
+        )
+    }
+
+    if (showReviewDialog) {
+        WriteReviewDialog(
+            businessName = business.name,
+            isOnline = isOnline,
+            onDismiss = { showReviewDialog = false },
+            onSubmit = { rating, comment ->
+                sessionViewModel.submitReview(business.id, rating, comment)
+                showReviewDialog = false
+            }
+        )
     }
 
     if (showReportDialog) {

@@ -8,20 +8,32 @@ import com.example.core.database.UserPreferencesRepository
 import com.example.data.repository.AdminRepository
 import com.example.data.repository.BookingRepository
 import com.example.data.repository.BusinessRepository
+import com.example.data.repository.DraftCatalogEntry
+import com.example.data.repository.DraftStaffEntry
 import com.example.data.repository.NotificationRepository
+import com.example.data.repository.UniversalBusinessRepository
 import com.example.data.repository.UserRepository
 import com.example.domain.model.AuthorizedRoles
 import com.example.domain.model.Booking
 import com.example.domain.model.Business
 import com.example.domain.model.BusinessCategory
+import com.example.domain.model.BusinessFeature
 import com.example.domain.model.BusinessMembership
+import com.example.domain.model.BusinessReview
 import com.example.domain.model.CounterItem
+import com.example.domain.model.DeliveryMode
 import com.example.domain.model.FavoriteBusiness
 import com.example.domain.model.NotificationItem
+import com.example.domain.model.PaymentStatus
 import com.example.domain.model.QueueDocument
 import com.example.domain.model.QueueStatus
 import com.example.domain.model.SchedulingPolicy
 import com.example.domain.model.ServiceItem
+import com.example.domain.model.SlotBooking
+import com.example.domain.model.SlotBookingStatus
+import com.example.domain.model.SlotBookingType
+import com.example.domain.model.SlotLock
+import com.example.domain.model.StaffProfile
 import com.example.domain.model.UserProfile
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -72,6 +84,7 @@ class SessionViewModel(
     private val firebaseUser: FirebaseUser,
     private val userRepository: UserRepository,
     private val businessRepository: BusinessRepository,
+    private val universalBusinessRepository: UniversalBusinessRepository,
     private val bookingRepository: BookingRepository,
     private val notificationRepository: NotificationRepository,
     private val adminRepository: AdminRepository,
@@ -166,6 +179,33 @@ class SessionViewModel(
             if (biz == null) flowOf(emptyList())
             else businessRepository.observeBusinessQueuesForOwner(biz.id, currentUserId)
         }.toUiStateFlow(viewModelScope)
+
+    val activeBusinessStaffProfiles: StateFlow<UiState<List<StaffProfile>>> =
+        activeOwnedBusiness.flatMapLatest { biz ->
+            if (biz == null) flowOf(emptyList())
+            else universalBusinessRepository.observeOwnerStaffProfiles(biz.id, currentUserId)
+        }.toUiStateFlow(viewModelScope)
+
+    val activeBusinessSlotBookings: StateFlow<UiState<List<SlotBooking>>> =
+        activeOwnedBusiness.flatMapLatest { biz ->
+            if (biz == null) flowOf(emptyList())
+            else universalBusinessRepository.observeBusinessSlotBookings(biz.id, currentUserId)
+        }.toUiStateFlow(viewModelScope)
+
+    val activeBusinessReviews: StateFlow<UiState<List<BusinessReview>>> =
+        activeOwnedBusiness.flatMapLatest { biz ->
+            if (biz == null) flowOf(emptyList())
+            else universalBusinessRepository.observeBusinessReviews(biz.id, currentUserId)
+        }.toUiStateFlow(viewModelScope)
+
+    val customerSlotBookings: StateFlow<UiState<List<SlotBooking>>> =
+        universalBusinessRepository.observeCustomerSlotBookings(currentUserId)
+            .toUiStateFlow(viewModelScope)
+
+    val savedOnboardingDraftJson: StateFlow<String?> =
+        preferencesRepository.preferencesFlow
+            .map { it.businessDraftJson }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), null)
 
     init {
         viewModelScope.launch {
@@ -338,6 +378,345 @@ class SessionViewModel(
                 canAddWalkIn = canAddWalkIn
             )
             emitFeedback(result, "Staff invitation sent to $inviteeEmail.")
+        }
+    }
+
+    fun observeCustomerStaffProfiles(businessId: String): Flow<List<StaffProfile>> =
+        universalBusinessRepository.observeActiveStaffProfiles(businessId, currentUserId)
+            .catch { error ->
+                if (error is CancellationException && error.cause !is FirebaseFirestoreException) throw error
+                emit(emptyList())
+            }
+
+    fun observeBusinessSlotLocks(businessId: String, dateKey: String): Flow<Map<String, SlotLock>> =
+        universalBusinessRepository.observeSlotLocks(businessId, dateKey, currentUserId)
+            .catch { error ->
+                if (error is CancellationException && error.cause !is FirebaseFirestoreException) throw error
+                emit(emptyMap())
+            }
+
+    fun observeBusinessReviews(businessId: String): Flow<List<BusinessReview>> =
+        universalBusinessRepository.observeBusinessReviews(businessId, currentUserId)
+            .catch { error ->
+                if (error is CancellationException && error.cause !is FirebaseFirestoreException) throw error
+                emit(emptyList())
+            }
+
+    fun saveBusinessDraft(draftJson: String) {
+        viewModelScope.launch {
+            preferencesRepository.saveBusinessOnboardingDraft(draftJson)
+            _snackbarMessages.tryEmit("Registration progress saved. You can finish anytime.")
+        }
+    }
+
+    fun clearBusinessDraft() {
+        viewModelScope.launch {
+            preferencesRepository.clearBusinessOnboardingDraft()
+        }
+    }
+
+    fun publishUniversalBusiness(
+        name: String,
+        category: BusinessCategory,
+        description: String?,
+        address: String,
+        city: String,
+        latitude: Double?,
+        longitude: Double?,
+        googleMapsUrl: String?,
+        contactPhone: String?,
+        timezone: String,
+        workingDays: List<String>,
+        openTime: String,
+        closeTime: String,
+        slotDurationMinutes: Int,
+        capacityPerSlot: Int,
+        enabledFeatures: Set<BusinessFeature>,
+        customFeatures: List<String>,
+        currencyCode: String,
+        paymentInstructions: String?,
+        initialItems: List<DraftCatalogEntry>,
+        initialStaff: List<DraftStaffEntry>,
+        onSuccess: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val result = universalBusinessRepository.publishOnboardingBusiness(
+                name = name,
+                category = category,
+                description = description,
+                address = address,
+                city = city,
+                latitude = latitude,
+                longitude = longitude,
+                googleMapsUrl = googleMapsUrl,
+                contactPhone = contactPhone,
+                timezone = timezone,
+                workingDays = workingDays,
+                openTime = openTime,
+                closeTime = closeTime,
+                slotDurationMinutes = slotDurationMinutes,
+                capacityPerSlot = capacityPerSlot,
+                enabledFeatures = enabledFeatures,
+                customFeatures = customFeatures,
+                currencyCode = currencyCode,
+                paymentInstructions = paymentInstructions,
+                initialItems = initialItems,
+                initialStaff = initialStaff
+            )
+            result.onSuccess { newId ->
+                _selectedOwnedBusinessId.value = newId
+                preferencesRepository.clearBusinessOnboardingDraft()
+                _snackbarMessages.tryEmit("Business published and submitted for verification!")
+                onSuccess()
+            }.onFailure { err ->
+                _snackbarMessages.tryEmit(mapToUserFriendlyError(err))
+            }
+        }
+    }
+
+    fun updateBusinessProfile(
+        businessId: String,
+        name: String,
+        category: BusinessCategory,
+        description: String?,
+        address: String,
+        city: String,
+        contactPhone: String?,
+        timezone: String,
+        currencyCode: String,
+        paymentInstructions: String?
+    ) {
+        viewModelScope.launch {
+            val result = universalBusinessRepository.updateBusinessProfile(
+                businessId, name, category, description, address, city, contactPhone, timezone, currencyCode, paymentInstructions
+            )
+            emitFeedback(result, "Business profile updated.")
+        }
+    }
+
+    fun updateBusinessSchedule(
+        businessId: String,
+        workingDays: List<String>,
+        openTime: String,
+        closeTime: String,
+        slotDurationMinutes: Int,
+        capacityPerSlot: Int,
+        temporarilyClosed: Boolean,
+        holidays: List<String>
+    ) {
+        viewModelScope.launch {
+            val result = universalBusinessRepository.updateBusinessSchedule(
+                businessId, workingDays, openTime, closeTime, slotDurationMinutes, capacityPerSlot, temporarilyClosed, holidays
+            )
+            emitFeedback(result, "Working hours & schedule saved.")
+        }
+    }
+
+    fun toggleTemporarilyClosed(businessId: String, closed: Boolean) {
+        viewModelScope.launch {
+            val result = universalBusinessRepository.toggleTemporarilyClosed(businessId, closed)
+            emitFeedback(result, if (closed) "Business marked temporarily closed." else "Business is now open!")
+        }
+    }
+
+    fun updateBusinessFeatures(
+        businessId: String,
+        enabledFeatures: Set<BusinessFeature>,
+        customFeatures: List<String>
+    ) {
+        viewModelScope.launch {
+            val result = universalBusinessRepository.updateBusinessFeatures(businessId, enabledFeatures, customFeatures)
+            emitFeedback(result, "Business features updated.")
+        }
+    }
+
+    fun createCatalogItem(
+        businessId: String,
+        name: String,
+        description: String?,
+        tokenPrefix: String,
+        estimatedDurationMinutes: Int,
+        maxDailyTokens: Int,
+        itemType: String,
+        price: Double?,
+        offerPrice: Double?,
+        available: Boolean,
+        stockQuantity: Int?,
+        capacity: Int?,
+        unitLabel: String?,
+        assignedStaffName: String?,
+        categoryTag: String?
+    ) {
+        viewModelScope.launch {
+            val result = universalBusinessRepository.createCatalogItem(
+                businessId, name, description, tokenPrefix, estimatedDurationMinutes, maxDailyTokens,
+                itemType, price, offerPrice, available, stockQuantity, capacity, unitLabel, assignedStaffName, categoryTag
+            )
+            emitFeedback(result, "Catalog item added.")
+        }
+    }
+
+    fun updateCatalogItem(
+        businessId: String,
+        serviceId: String,
+        name: String,
+        description: String?,
+        estimatedDurationMinutes: Int,
+        price: Double?,
+        offerPrice: Double?,
+        available: Boolean,
+        stockQuantity: Int?,
+        capacity: Int?,
+        unitLabel: String?,
+        assignedStaffName: String?,
+        categoryTag: String?
+    ) {
+        viewModelScope.launch {
+            val result = universalBusinessRepository.updateCatalogItem(
+                businessId, serviceId, name, description, estimatedDurationMinutes,
+                price, offerPrice, available, stockQuantity, capacity, unitLabel, assignedStaffName, categoryTag
+            )
+            emitFeedback(result, "Item updated.")
+        }
+    }
+
+    fun toggleCatalogItemAvailability(businessId: String, serviceId: String, available: Boolean) {
+        viewModelScope.launch {
+            val result = universalBusinessRepository.toggleCatalogItemAvailability(businessId, serviceId, available)
+            emitFeedback(result, if (available) "Marked available." else "Marked unavailable / out of stock.")
+        }
+    }
+
+    fun deleteCatalogItem(businessId: String, serviceId: String) {
+        viewModelScope.launch {
+            val result = universalBusinessRepository.deleteCatalogItem(businessId, serviceId)
+            emitFeedback(result, "Item removed.")
+        }
+    }
+
+    fun createStaffProfile(
+        businessId: String,
+        name: String,
+        roleTitle: String,
+        specialty: String?,
+        phone: String?,
+        email: String?,
+        workingDays: List<String>,
+        shiftStart: String,
+        shiftEnd: String
+    ) {
+        viewModelScope.launch {
+            val result = universalBusinessRepository.createStaffProfile(
+                businessId, name, roleTitle, specialty, phone, email, true, workingDays, shiftStart, shiftEnd
+            )
+            emitFeedback(result, "Staff member added.")
+        }
+    }
+
+    fun toggleStaffAvailability(businessId: String, staffId: String, available: Boolean) {
+        viewModelScope.launch {
+            val result = universalBusinessRepository.toggleStaffAvailability(businessId, staffId, available)
+            emitFeedback(result, if (available) "Staff marked available." else "Staff marked off-duty.")
+        }
+    }
+
+    fun deleteStaffProfile(businessId: String, staffId: String) {
+        viewModelScope.launch {
+            val result = universalBusinessRepository.deleteStaffProfile(businessId, staffId)
+            emitFeedback(result, "Staff member removed.")
+        }
+    }
+
+    fun createSlotBooking(
+        business: Business,
+        service: ServiceItem,
+        staff: StaffProfile?,
+        customerPhone: String?,
+        bookingType: SlotBookingType,
+        dateKey: String,
+        checkOutDateKey: String?,
+        startMinute: Int,
+        endMinute: Int,
+        quantity: Int,
+        deliveryMode: DeliveryMode,
+        deliveryAddress: String?,
+        notes: String?,
+        onSuccess: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val displayName = (userProfile.value as? UiState.Success)?.data?.displayName
+                ?: firebaseUser.displayName ?: "Customer"
+            val result = universalBusinessRepository.createAtomicSlotBooking(
+                business = business,
+                service = service,
+                staff = staff,
+                customerName = displayName,
+                customerPhone = customerPhone,
+                bookingType = bookingType,
+                dateKey = dateKey,
+                checkOutDateKey = checkOutDateKey,
+                startMinute = startMinute,
+                endMinute = endMinute,
+                quantity = quantity,
+                deliveryMode = deliveryMode,
+                deliveryAddress = deliveryAddress,
+                notes = notes
+            )
+            result.onSuccess {
+                _snackbarMessages.tryEmit("Booking confirmed!")
+                onSuccess()
+            }.onFailure { err ->
+                _snackbarMessages.tryEmit(err.message ?: mapToUserFriendlyError(err))
+            }
+        }
+    }
+
+    fun cancelSlotBooking(booking: SlotBooking) {
+        viewModelScope.launch {
+            val result = universalBusinessRepository.cancelAtomicSlotBooking(booking)
+            emitFeedback(result, "Booking cancelled and slot released.")
+        }
+    }
+
+    fun rescheduleSlotBooking(
+        booking: SlotBooking,
+        newDateKey: String,
+        newStartMinute: Int,
+        newEndMinute: Int,
+        maxCapacity: Int,
+        onSuccess: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val result = universalBusinessRepository.rescheduleAtomicSlotBooking(
+                booking, newDateKey, newStartMinute, newEndMinute, maxCapacity
+            )
+            result.onSuccess {
+                _snackbarMessages.tryEmit("Booking rescheduled!")
+                onSuccess()
+            }.onFailure { err ->
+                _snackbarMessages.tryEmit(err.message ?: mapToUserFriendlyError(err))
+            }
+        }
+    }
+
+    fun updateSlotBookingStatus(
+        businessId: String,
+        bookingId: String,
+        status: SlotBookingStatus,
+        paymentStatus: PaymentStatus? = null
+    ) {
+        viewModelScope.launch {
+            val result = universalBusinessRepository.updateSlotBookingStatus(businessId, bookingId, status, paymentStatus)
+            emitFeedback(result, "Booking updated to ${status.label}.")
+        }
+    }
+
+    fun submitReview(businessId: String, rating: Int, comment: String?) {
+        viewModelScope.launch {
+            val authorName = (userProfile.value as? UiState.Success)?.data?.displayName
+                ?: firebaseUser.displayName ?: "Customer"
+            val result = universalBusinessRepository.submitBusinessReview(businessId, authorName, rating, comment)
+            emitFeedback(result, "Thank you! Your review has been published.")
         }
     }
 

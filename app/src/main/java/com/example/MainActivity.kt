@@ -157,6 +157,7 @@ private fun AuthenticatedQueueLessApp(
                     firebaseUser = firebaseUser,
                     userRepository = appContainer.userRepository,
                     businessRepository = appContainer.businessRepository,
+                    universalBusinessRepository = appContainer.universalBusinessRepository,
                     bookingRepository = appContainer.bookingRepository,
                     notificationRepository = appContainer.notificationRepository,
                     adminRepository = appContainer.adminRepository,
@@ -234,6 +235,7 @@ private fun AuthenticatedQueueLessApp(
 
                 AppRole.BUSINESS_OWNER -> BusinessWorkspace(
                     sessionViewModel = sessionViewModel,
+                    language = preferences.language,
                     isOnline = isOnline,
                     onSwitchWorkspace = switchWorkspace
                 )

@@ -261,6 +261,8 @@ class BusinessRepository(
                                 schedulingPolicy = it.schedulingPolicy,
                                 verificationStatus = it.verificationStatus,
                                 acceptingTokens = it.acceptingTokens,
+                                temporarilyClosed = it.isTemporarilyClosedNow(),
+                                enabledFeaturesCsv = it.enabledFeatures?.joinToString(","),
                                 cachedAtMillis = now
                             )
                         }
@@ -290,7 +292,9 @@ class BusinessRepository(
                     schedulingPolicy = it.schedulingPolicy,
                     verificationStatus = it.verificationStatus,
                     suspended = false,
-                    acceptingTokens = it.acceptingTokens
+                    acceptingTokens = it.acceptingTokens,
+                    temporarilyClosed = it.temporarilyClosed,
+                    enabledFeatures = it.enabledFeaturesCsv?.split(",")?.filter { f -> f.isNotBlank() }
                 )
             }
         }

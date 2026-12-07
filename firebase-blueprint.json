@@ -93,7 +93,7 @@
         "name": { "type": "string" },
         "category": {
           "type": "string",
-          "enum": ["HOSPITAL", "CLINIC", "DIAGNOSTIC_CENTRE", "SALON", "RESTAURANT", "RETAIL_SHOP", "GOVERNMENT_CENTRE", "BANK", "REPAIR_CENTRE", "OTHER"]
+          "enum": ["HOSPITAL", "CLINIC", "DIAGNOSTIC_CENTRE", "SALON", "RESTAURANT", "HOTEL", "GYM", "COACHING", "RETAIL_SHOP", "GOVERNMENT_CENTRE", "BANK", "REPAIR_CENTRE", "OTHER"]
         },
         "description": { "type": "string" },
         "address": { "type": "string" },
@@ -104,6 +104,17 @@
         "contactPhone": { "type": "string" },
         "timezone": { "type": "string" },
         "openingHoursSummary": { "type": "string" },
+        "workingDays": { "type": "array" },
+        "openTime": { "type": "string" },
+        "closeTime": { "type": "string" },
+        "slotDurationMinutes": { "type": "integer" },
+        "capacityPerSlot": { "type": "integer" },
+        "temporarilyClosed": { "type": "boolean" },
+        "holidays": { "type": "array" },
+        "enabledFeatures": { "type": "array" },
+        "customFeatures": { "type": "array" },
+        "currencyCode": { "type": "string" },
+        "paymentInstructions": { "type": "string" },
         "schedulingPolicy": {
           "type": "string",
           "enum": ["SHARED_QUEUE", "COUNTER_SPECIFIC", "SERVICE_SPECIFIC"]
@@ -124,7 +135,7 @@
     },
     "ServiceItem": {
       "title": "ServiceItem",
-      "description": "A queueable service offered by a business with configured duration.",
+      "description": "A catalog item (service, dish, room, product, course, membership plan, or repair item) offered by a business.",
       "type": "object",
       "properties": {
         "businessId": { "type": "string" },
@@ -135,10 +146,89 @@
         "estimatedDurationMinutes": { "type": "integer" },
         "maxDailyTokens": { "type": "integer" },
         "active": { "type": "boolean" },
+        "itemType": { "type": "string" },
+        "price": { "type": "number" },
+        "offerPrice": { "type": "number" },
+        "available": { "type": "boolean" },
+        "stockQuantity": { "type": "integer" },
+        "capacity": { "type": "integer" },
+        "unitLabel": { "type": "string" },
+        "assignedStaffName": { "type": "string" },
+        "categoryTag": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["businessId", "ownerId", "name", "tokenPrefix", "estimatedDurationMinutes", "maxDailyTokens", "active", "createdAt", "updatedAt"]
+    },
+    "StaffProfile": {
+      "title": "StaffProfile",
+      "description": "Staff member, doctor, stylist, trainer, mechanic, or teacher roster profile with availability schedule.",
+      "type": "object",
+      "properties": {
+        "businessId": { "type": "string" },
+        "ownerId": { "type": "string" },
+        "name": { "type": "string" },
+        "roleTitle": { "type": "string" },
+        "specialty": { "type": "string" },
+        "phone": { "type": "string" },
+        "email": { "type": "string" },
+        "available": { "type": "boolean" },
+        "workingDays": { "type": "array" },
+        "shiftStart": { "type": "string" },
+        "shiftEnd": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["businessId", "ownerId", "name", "roleTitle", "available", "createdAt", "updatedAt"]
+    },
+    "SlotBooking": {
+      "title": "SlotBooking",
+      "description": "Atomic appointment, room reservation, table booking, class enrollment, or catalog order.",
+      "type": "object",
+      "properties": {
+        "businessId": { "type": "string" },
+        "businessOwnerId": { "type": "string" },
+        "businessName": { "type": "string" },
+        "businessCategory": { "type": "string" },
+        "customerId": { "type": "string" },
+        "customerName": { "type": "string" },
+        "customerPhone": { "type": "string" },
+        "serviceId": { "type": "string" },
+        "serviceName": { "type": "string" },
+        "staffId": { "type": "string" },
+        "staffName": { "type": "string" },
+        "bookingType": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "checkOutDateKey": { "type": "string" },
+        "startMinute": { "type": "integer" },
+        "endMinute": { "type": "integer" },
+        "quantity": { "type": "integer" },
+        "totalPrice": { "type": "number" },
+        "paymentStatus": { "type": "string" },
+        "deliveryMode": { "type": "string" },
+        "deliveryAddress": { "type": "string" },
+        "notes": { "type": "string" },
+        "status": { "type": "string" },
+        "lockKeys": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["businessId", "businessOwnerId", "businessName", "customerId", "customerName", "serviceId", "serviceName", "bookingType", "dateKey", "startMinute", "endMinute", "quantity", "totalPrice", "status", "createdAt", "updatedAt"]
+    },
+    "SlotLock": {
+      "title": "SlotLock",
+      "description": "PII-free atomic capacity lock preventing double booking and overlapping appointments.",
+      "type": "object",
+      "properties": {
+        "businessId": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "startMinute": { "type": "integer" },
+        "resourceKey": { "type": "string" },
+        "bookedCount": { "type": "integer" },
+        "maxCapacity": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["businessId", "dateKey", "startMinute", "resourceKey", "bookedCount", "maxCapacity", "updatedAt"]
     },
     "Counter": {
       "title": "Counter",
@@ -426,6 +516,18 @@
     "/businesses/{businessId}/memberships/{memberId}": {
       "schema": { "$ref": "#/entities/BusinessMembership" },
       "description": "Verified business owner and staff memberships."
+    },
+    "/businesses/{businessId}/staffProfiles/{staffId}": {
+      "schema": { "$ref": "#/entities/StaffProfile" },
+      "description": "Business staff roster and availability profiles."
+    },
+    "/businesses/{businessId}/slotBookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/SlotBooking" },
+      "description": "Appointments, room/table reservations, enrollments, and catalog orders."
+    },
+    "/businesses/{businessId}/slotLocks/{lockId}": {
+      "schema": { "$ref": "#/entities/SlotLock" },
+      "description": "PII-free atomic capacity locks for slot double-booking prevention."
     },
     "/queues/{queueId}": {
       "schema": { "$ref": "#/entities/QueueDocument" },

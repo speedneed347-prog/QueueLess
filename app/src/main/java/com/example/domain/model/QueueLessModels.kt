@@ -19,20 +19,96 @@ enum class AppRole(val label: String) {
 }
 
 enum class BusinessCategory(val displayName: String, val bengaliName: String) {
+    SALON("Salon / Barber Shop", "সেলুন / বারবার শপ"),
+    RESTAURANT("Restaurant / Cafe", "রেস্তোরাঁ / ক্যাফে"),
+    HOTEL("Hotel / Guest House", "হোটেল / গেস্ট হাউস"),
+    CLINIC("Doctor / Clinic", "ডাক্তার / ক্লিনিক"),
+    REPAIR_CENTRE("Garage / Repair Service", "গ্যারেজ / মেরামত সেবা"),
+    GYM("Gym / Fitness Centre", "জিম / ফিটনেস সেন্টার"),
+    RETAIL_SHOP("Grocery / Retail Shop", "গ্রোসারি / দোকান"),
+    COACHING("Coaching / Training Centre", "কোচিং / ট্রেনিং সেন্টার"),
     HOSPITAL("Hospital", "হাসপাতাল"),
-    CLINIC("Clinic", "ক্লিনিক"),
     DIAGNOSTIC_CENTRE("Diagnostic Centre", "ডায়াগনস্টিক সেন্টার"),
-    SALON("Salon", "সেলুন"),
-    RESTAURANT("Restaurant", "রেস্তোরাঁ"),
-    RETAIL_SHOP("Retail Shop", "দোকান"),
     GOVERNMENT_CENTRE("Government Centre", "সরকারি সেবা কেন্দ্র"),
     BANK("Bank", "ব্যাংক"),
-    REPAIR_CENTRE("Repair Centre", "মেরামত কেন্দ্র"),
     OTHER("Other Service", "অন্যান্য সেবা");
 
     companion object {
         fun fromRaw(raw: String?): BusinessCategory =
             entries.firstOrNull { it.name == raw } ?: OTHER
+    }
+}
+
+enum class BusinessFeature(
+    val displayName: String,
+    val bengaliName: String,
+    val description: String
+) {
+    CATALOG("Services / Products / Menu", "সেবা / পণ্য / মেনু", "Manage services, dishes, rooms, products, or courses with pricing"),
+    BOOKING("Booking & Appointments", "বুকিং ও অ্যাপয়েন্টমেন্ট", "Slot-based bookings, reservations, and availability"),
+    QUEUE("Waiting Queue & Tokens", "ওয়েটিং কিউ ও টোকেন", "Live digital token queue for walk-in and waiting customers"),
+    STAFF("Staff Management", "কর্মী ব্যবস্থাপনা", "Manage stylists, doctors, trainers, mechanics, or teachers"),
+    PAYMENTS("Pricing & Payment Tracking", "মূল্য ও পেমেন্ট ট্র্যাকিং", "Track prices, offers, and paid/unpaid booking status"),
+    DELIVERY("Delivery & Pickup Orders", "ডেলিভারি ও পিকআপ অর্ডার", "Accept pickup or delivery orders with address notes"),
+    NOTIFICATIONS("Customer Notifications", "গ্রাহক বিজ্ঞপ্তি", "Keep customers notified about bookings and updates"),
+    REVIEWS("Customer Reviews", "গ্রাহক রিভিউ", "Collect and view verified customer ratings and feedback"),
+    INVENTORY("Stock & Capacity Control", "স্টক ও ক্যাপাসিটি", "Track product stock, room availability, tables, or batch seats");
+
+    companion object {
+        fun fromRaw(raw: String?): BusinessFeature? =
+            entries.firstOrNull { it.name == raw }
+    }
+}
+
+enum class SlotBookingType(val label: String, val bengaliLabel: String) {
+    APPOINTMENT("Appointment", "অ্যাপয়েন্টমেন্ট"),
+    TABLE_RESERVATION("Table Reservation", "টেবিল বুকিং"),
+    ROOM_BOOKING("Room Reservation", "রুম বুকিং"),
+    ORDER("Order", "অর্ডার"),
+    REPAIR_SLOT("Repair Booking", "রিপেয়ার স্লট"),
+    CLASS_BOOKING("Class / Batch Booking", "ক্লাস বুকিং"),
+    ENROLLMENT("Course Enrollment", "কোর্স ভর্তি");
+
+    companion object {
+        fun fromRaw(raw: String?): SlotBookingType =
+            entries.firstOrNull { it.name == raw } ?: APPOINTMENT
+    }
+}
+
+enum class SlotBookingStatus(val label: String, val bengaliLabel: String) {
+    PENDING("Pending", "অপেক্ষমাণ"),
+    CONFIRMED("Confirmed", "নিশ্চিত"),
+    CHECKED_IN("Checked In", "চেক-ইন সম্পন্ন"),
+    IN_PROGRESS("In Progress", "চলমান"),
+    COMPLETED("Completed", "সম্পন্ন"),
+    CANCELLED("Cancelled", "বাতিল");
+
+    companion object {
+        fun fromRaw(raw: String?): SlotBookingStatus =
+            entries.firstOrNull { it.name == raw } ?: CONFIRMED
+    }
+}
+
+enum class PaymentStatus(val label: String) {
+    UNPAID("Unpaid"),
+    PAY_AT_VENUE("Pay at Venue"),
+    PAID("Paid"),
+    REFUNDED("Refunded");
+
+    companion object {
+        fun fromRaw(raw: String?): PaymentStatus =
+            entries.firstOrNull { it.name == raw } ?: PAY_AT_VENUE
+    }
+}
+
+enum class DeliveryMode(val label: String, val bengaliLabel: String) {
+    IN_STORE("In-Store / Visit", "সরাসরি ভিজিট"),
+    PICKUP("Self Pickup", "নিজে সংগ্রহ"),
+    DELIVERY("Home Delivery", "হোম ডেলিভারি");
+
+    companion object {
+        fun fromRaw(raw: String?): DeliveryMode =
+            entries.firstOrNull { it.name == raw } ?: IN_STORE
     }
 }
 
@@ -140,8 +216,19 @@ data class Business(
     val longitude: Double? = null,
     val googleMapsUrl: String? = null,
     val contactPhone: String? = null,
-    val timezone: String = "Asia/Dhaka",
-    val openingHoursSummary: String = "09:00 - 18:00",
+    val timezone: String = "Asia/Kolkata",
+    val openingHoursSummary: String = "09:00 - 20:00",
+    val workingDays: List<String>? = null,
+    val openTime: String? = null,
+    val closeTime: String? = null,
+    val slotDurationMinutes: Long? = null,
+    val capacityPerSlot: Long? = null,
+    val temporarilyClosed: Boolean? = null,
+    val holidays: List<String>? = null,
+    val enabledFeatures: List<String>? = null,
+    val customFeatures: List<String>? = null,
+    val currencyCode: String? = null,
+    val paymentInstructions: String? = null,
     val schedulingPolicy: String = SchedulingPolicy.SHARED_QUEUE.name,
     val verificationStatus: String = VerificationStatus.PENDING_VERIFICATION.name,
     val verificationNotes: String? = null,
@@ -160,6 +247,21 @@ data class Business(
         val lng = longitude ?: return false
         return lat in -90.0..90.0 && lng in -180.0..180.0 && !(lat == 0.0 && lng == 0.0)
     }
+
+    fun isTemporarilyClosedNow(): Boolean = temporarilyClosed == true
+    fun effectiveWorkingDays(): List<String> =
+        workingDays?.takeIf { it.isNotEmpty() } ?: listOf("MON", "TUE", "WED", "THU", "FRI", "SAT")
+    fun effectiveOpenTime(): String = openTime?.takeIf { it.matches(Regex("^[0-2][0-9]:[0-5][0-9]$")) } ?: "09:00"
+    fun effectiveCloseTime(): String = closeTime?.takeIf { it.matches(Regex("^[0-2][0-9]:[0-5][0-9]$")) } ?: "20:00"
+    fun effectiveSlotDurationMinutes(): Int = (slotDurationMinutes ?: 30L).toInt().coerceIn(5, 240)
+    fun effectiveCapacityPerSlot(): Int = (capacityPerSlot ?: 1L).toInt().coerceIn(1, 500)
+    fun effectiveCurrencySymbol(): String = when (currencyCode?.uppercase()) {
+        "BDT", "৳" -> "৳"
+        "USD", "$" -> "$"
+        "EUR", "€" -> "€"
+        else -> "₹"
+    }
+    fun isHoliday(dateKey: String): Boolean = holidays.orEmpty().contains(dateKey)
 }
 
 @Keep
@@ -171,9 +273,110 @@ data class ServiceItem(
     val name: String = "",
     val description: String? = null,
     val tokenPrefix: String = "A",
-    val estimatedDurationMinutes: Long = 10L,
+    val estimatedDurationMinutes: Long = 15L,
     val maxDailyTokens: Long = 200L,
     val active: Boolean = true,
+    val itemType: String? = null,
+    val price: Double? = null,
+    val offerPrice: Double? = null,
+    val available: Boolean? = null,
+    val stockQuantity: Long? = null,
+    val capacity: Long? = null,
+    val unitLabel: String? = null,
+    val assignedStaffName: String? = null,
+    val categoryTag: String? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun isCurrentlyAvailable(): Boolean = active && (available != false) && (stockQuantity == null || stockQuantity > 0L)
+    fun effectivePrice(): Double = (offerPrice?.takeIf { it >= 0.0 && (price == null || it <= price) } ?: price ?: 0.0)
+}
+
+@Keep
+@IgnoreExtraProperties
+data class StaffProfile(
+    @DocumentId val id: String = "",
+    val businessId: String = "",
+    val ownerId: String = "",
+    val name: String = "",
+    val roleTitle: String = "",
+    val specialty: String? = null,
+    val phone: String? = null,
+    val email: String? = null,
+    val available: Boolean = true,
+    val workingDays: List<String>? = null,
+    val shiftStart: String? = null,
+    val shiftEnd: String? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun effectiveWorkingDays(): List<String> =
+        workingDays?.takeIf { it.isNotEmpty() } ?: listOf("MON", "TUE", "WED", "THU", "FRI", "SAT")
+    fun effectiveShiftStart(): String = shiftStart?.takeIf { it.matches(Regex("^[0-2][0-9]:[0-5][0-9]$")) } ?: "09:00"
+    fun effectiveShiftEnd(): String = shiftEnd?.takeIf { it.matches(Regex("^[0-2][0-9]:[0-5][0-9]$")) } ?: "19:00"
+}
+
+@Keep
+@IgnoreExtraProperties
+data class SlotBooking(
+    @DocumentId val id: String = "",
+    val businessId: String = "",
+    val businessOwnerId: String = "",
+    val businessName: String = "",
+    val businessCategory: String? = null,
+    val customerId: String = "",
+    val customerName: String = "",
+    val customerPhone: String? = null,
+    val serviceId: String = "",
+    val serviceName: String = "",
+    val staffId: String? = null,
+    val staffName: String? = null,
+    val bookingType: String = SlotBookingType.APPOINTMENT.name,
+    val dateKey: String = "",
+    val checkOutDateKey: String? = null,
+    val startMinute: Long = 540L,
+    val endMinute: Long = 570L,
+    val quantity: Long = 1L,
+    val totalPrice: Double = 0.0,
+    val paymentStatus: String? = PaymentStatus.PAY_AT_VENUE.name,
+    val deliveryMode: String? = DeliveryMode.IN_STORE.name,
+    val deliveryAddress: String? = null,
+    val notes: String? = null,
+    val status: String = SlotBookingStatus.CONFIRMED.name,
+    val lockKeys: List<String>? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun statusEnum(): SlotBookingStatus = SlotBookingStatus.fromRaw(status)
+    fun bookingTypeEnum(): SlotBookingType = SlotBookingType.fromRaw(bookingType)
+    fun paymentStatusEnum(): PaymentStatus = PaymentStatus.fromRaw(paymentStatus)
+    fun deliveryModeEnum(): DeliveryMode = DeliveryMode.fromRaw(deliveryMode)
+    fun canCustomerModify(): Boolean = statusEnum() == SlotBookingStatus.PENDING || statusEnum() == SlotBookingStatus.CONFIRMED
+}
+
+@Keep
+@IgnoreExtraProperties
+data class SlotLock(
+    @DocumentId val id: String = "",
+    val businessId: String = "",
+    val dateKey: String = "",
+    val startMinute: Long = 0L,
+    val resourceKey: String = "general",
+    val bookedCount: Long = 0L,
+    val maxCapacity: Long = 1L,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class BusinessReview(
+    @DocumentId val id: String = "",
+    val businessId: String = "",
+    val authorId: String = "",
+    val authorName: String = "",
+    val rating: Long = 5L,
+    val comment: String? = null,
+    val published: Boolean = true,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )

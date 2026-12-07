@@ -28,6 +28,8 @@ data class CachedBusinessEntity(
     val schedulingPolicy: String,
     val verificationStatus: String,
     val acceptingTokens: Boolean,
+    val temporarilyClosed: Boolean = false,
+    val enabledFeaturesCsv: String? = null,
     val cachedAtMillis: Long
 )
 
@@ -72,7 +74,7 @@ interface CachedBookingDao {
 
 @Database(
     entities = [CachedBusinessEntity::class, CachedBookingEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class QueueLessDatabase : RoomDatabase() {

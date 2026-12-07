@@ -603,3 +603,164 @@ test("Customer can manage favorites, mark own notifications read, and submit abu
     })
   );
 });
+
+// =============================================================================
+// 7. UNIVERSAL BUSINESS FEATURES, STAFF ROSTER & ATOMIC SLOT BOOKING ISOLATION
+// =============================================================================
+test("Owner manages dynamic features, staffProfiles, and slotBookings with strict tenant isolation", async () => {
+  const ts = pastDate(5000);
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("businesses").doc("biz_hotel").set({
+      ownerId: OWNER_UID,
+      name: "Riverview Guest House",
+      category: "HOTEL",
+      address: "10 River Road",
+      city: "Kolkata",
+      timezone: "Asia/Kolkata",
+      openingHoursSummary: "00:00 - 23:59",
+      workingDays: ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"],
+      openTime: "08:00",
+      closeTime: "22:00",
+      slotDurationMinutes: 60,
+      capacityPerSlot: 5,
+      temporarilyClosed: false,
+      holidays: [],
+      enabledFeatures: ["CATALOG", "BOOKING", "PAYMENTS", "INVENTORY", "REVIEWS"],
+      customFeatures: ["Airport Pickup"],
+      currencyCode: "INR",
+      schedulingPolicy: "SHARED_QUEUE",
+      verificationStatus: "VERIFIED",
+      suspended: false,
+      acceptingTokens: true,
+      maxActiveTokensPerCustomer: 2,
+      noShowGraceMinutes: 15,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+  });
+
+  const ownerDb = testEnv.authenticatedContext(OWNER_UID).firestore();
+  const customerDb = testEnv.authenticatedContext(CUSTOMER_UID).firestore();
+  const attackerDb = testEnv.authenticatedContext(ATTACKER_UID).firestore();
+
+  // Owner updates dynamic features, holidays & temporary closure
+  await assertSucceeds(
+    ownerDb.collection("businesses").doc("biz_hotel").update({
+      enabledFeatures: ["CATALOG", "BOOKING", "STAFF", "PAYMENTS", "REVIEWS"],
+      holidays: ["2026-12-25"],
+      temporarilyClosed: true,
+      updatedAt: pastDate(1000),
+    })
+  );
+
+  // Owner creates catalog item with price & stock
+  await assertSucceeds(
+    ownerDb.collection("businesses").doc("biz_hotel").collection("services").doc("room_deluxe").set({
+      businessId: "biz_hotel",
+      ownerId: OWNER_UID,
+      name: "Deluxe AC Room",
+      tokenPrefix: "R",
+      estimatedDurationMinutes: 60,
+      maxDailyTokens: 20,
+      active: true,
+      itemType: "ROOM",
+      price: 2500,
+      offerPrice: 2100,
+      available: true,
+      stockQuantity: 4,
+      capacity: 2,
+      unitLabel: "per night",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Owner creates staffProfile; attacker blocked
+  await assertSucceeds(
+    ownerDb.collection("businesses").doc("biz_hotel").collection("staffProfiles").doc("stf_1").set({
+      businessId: "biz_hotel",
+      ownerId: OWNER_UID,
+      name: "Arjun Sen",
+      roleTitle: "Front Desk Manager",
+      available: true,
+      workingDays: ["MON", "TUE", "WED", "THU", "FRI"],
+      shiftStart: "09:00",
+      shiftEnd: "18:00",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(
+    attackerDb.collection("businesses").doc("biz_hotel").collection("staffProfiles").doc("stf_fake").set({
+      businessId: "biz_hotel",
+      ownerId: ATTACKER_UID,
+      name: "Attacker",
+      roleTitle: "Fake",
+      available: true,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Customer creates atomic slotLock & slotBooking
+  await assertSucceeds(
+    customerDb.collection("businesses").doc("biz_hotel").collection("slotLocks").doc("2026-12-10_600_general").set({
+      businessId: "biz_hotel",
+      dateKey: "2026-12-10",
+      startMinute: 600,
+      resourceKey: "general",
+      bookedCount: 1,
+      maxCapacity: 2,
+      updatedAt: pastDate(500),
+    })
+  );
+
+  // Over-capacity lock write MUST fail
+  await assertFails(
+    customerDb.collection("businesses").doc("biz_hotel").collection("slotLocks").doc("2026-12-10_600_general").update({
+      bookedCount: 3,
+      updatedAt: pastDate(400),
+    })
+  );
+
+  await assertSucceeds(
+    customerDb.collection("businesses").doc("biz_hotel").collection("slotBookings").doc("sb_01").set({
+      businessId: "biz_hotel",
+      businessOwnerId: OWNER_UID,
+      businessName: "Riverview Guest House",
+      businessCategory: "HOTEL",
+      customerId: CUSTOMER_UID,
+      customerName: "Alice Rahman",
+      serviceId: "room_deluxe",
+      serviceName: "Deluxe AC Room",
+      bookingType: "ROOM_BOOKING",
+      dateKey: "2026-12-10",
+      checkOutDateKey: "2026-12-11",
+      startMinute: 600,
+      endMinute: 660,
+      quantity: 1,
+      totalPrice: 2100,
+      paymentStatus: "PAY_AT_VENUE",
+      deliveryMode: "IN_STORE",
+      status: "CONFIRMED",
+      lockKeys: ["2026-12-10_600_general"],
+      createdAt: pastDate(500),
+      updatedAt: pastDate(500),
+    })
+  );
+
+  // Tenant isolation: another user CANNOT read Alice's booking
+  await assertFails(
+    attackerDb.collection("businesses").doc("biz_hotel").collection("slotBookings").doc("sb_01").get()
+  );
+
+  // Customer CAN cancel own booking; Owner CAN mark checked in / completed
+  await assertSucceeds(
+    ownerDb.collection("businesses").doc("biz_hotel").collection("slotBookings").doc("sb_01").update({
+      status: "CHECKED_IN",
+      updatedAt: pastDate(300),
+    })
+  );
+});
+

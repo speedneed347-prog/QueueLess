@@ -9,6 +9,7 @@ import com.example.data.repository.AdminRepository
 import com.example.data.repository.BookingRepository
 import com.example.data.repository.BusinessRepository
 import com.example.data.repository.NotificationRepository
+import com.example.data.repository.UniversalBusinessRepository
 import com.example.data.repository.UserRepository
 import com.google.firebase.FirebaseApp
 import com.google.firebase.firestore.FirebaseFirestore
@@ -38,6 +39,9 @@ class AppContainer(context: Context) {
             db = firestore,
             cachedBusinessDao = localDatabase.cachedBusinessDao()
         )
+    }
+    val universalBusinessRepository: UniversalBusinessRepository by lazy {
+        UniversalBusinessRepository(firestore)
     }
     val bookingRepository: BookingRepository by lazy {
         BookingRepository(

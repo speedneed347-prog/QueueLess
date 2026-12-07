@@ -22,7 +22,8 @@ data class LocalAppPreferences(
     val language: AppLanguage = AppLanguage.ENGLISH,
     val themePreference: ThemePreference = ThemePreference.SYSTEM,
     val dynamicColor: Boolean = false,
-    val activeWorkspace: AppRole = AppRole.CUSTOMER
+    val activeWorkspace: AppRole = AppRole.CUSTOMER,
+    val businessDraftJson: String? = null
 )
 
 class UserPreferencesRepository(context: Context) {
@@ -34,7 +35,8 @@ class UserPreferencesRepository(context: Context) {
             language = AppLanguage.fromCode(prefs[KEY_LANGUAGE]),
             themePreference = ThemePreference.fromCode(prefs[KEY_THEME]),
             dynamicColor = prefs[KEY_DYNAMIC_COLOR] ?: false,
-            activeWorkspace = AppRole.fromRaw(prefs[KEY_WORKSPACE])
+            activeWorkspace = AppRole.fromRaw(prefs[KEY_WORKSPACE]),
+            businessDraftJson = prefs[KEY_BUSINESS_DRAFT_JSON]
         )
     }
 
@@ -62,11 +64,20 @@ class UserPreferencesRepository(context: Context) {
         dataStore.edit { it[KEY_WORKSPACE] = AppRole.CUSTOMER.name }
     }
 
+    suspend fun saveBusinessOnboardingDraft(draftJson: String) {
+        dataStore.edit { it[KEY_BUSINESS_DRAFT_JSON] = draftJson }
+    }
+
+    suspend fun clearBusinessOnboardingDraft() {
+        dataStore.edit { it.remove(KEY_BUSINESS_DRAFT_JSON) }
+    }
+
     private companion object {
         val KEY_ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val KEY_LANGUAGE = stringPreferencesKey("language_code")
         val KEY_THEME = stringPreferencesKey("theme_preference")
         val KEY_DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val KEY_WORKSPACE = stringPreferencesKey("active_workspace")
+        val KEY_BUSINESS_DRAFT_JSON = stringPreferencesKey("business_onboarding_draft_json")
     }
 }
