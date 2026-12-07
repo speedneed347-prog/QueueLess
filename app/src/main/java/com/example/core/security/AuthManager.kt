@@ -3,7 +3,10 @@ package com.example.core.security
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.PackageManager
+import android.os.Build
 import android.util.Log
+import java.security.MessageDigest
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
@@ -175,16 +178,15 @@ object AuthManager {
                 }
             } catch (e: GetCredentialCancellationException) {
                 val elapsedMs = System.currentTimeMillis() - startTimeMs
-                Log.w(TAG, "Google Sign-In cancelled or dismissed after ${elapsedMs}ms: ${e.message}", e)
-                val msgLower = e.message.orEmpty().lowercase()
+                val rawMsg = e.message.orEmpty()
+                Log.w(TAG, "Google Sign-In cancelled or dismissed after ${elapsedMs}ms: $rawMsg", e)
+                val msgLower = rawMsg.lowercase()
                 val looksLikeConfigRejection =
                     msgLower.contains("developer console") ||
                         msgLower.contains("28444") ||
                         msgLower.contains("10:") ||
                         elapsedMs < 800L
                 if (looksLikeConfigRejection && activity != null) {
-                    // Play Services often rejects temporary GitHub debug SHA-1 instantly as a cancellation.
-                    // Seamlessly open Firebase Google Web OAuth so the user gets the Google login page.
                     launchGoogleWebOAuth(
                         activity = activity,
                         onAuthSuccess = onAuthSuccess,
@@ -192,7 +194,9 @@ object AuthManager {
                         onAuthCancelled = { onAuthCancelled(null) }
                     )
                 } else {
-                    onAuthCancelled("Google Sign-In sheet was closed. If no account picker appeared, tap 'Sign in via Google Browser' below.")
+                    val sha1 = getInstalledAppSha1(context) ?: "unavailable"
+                    val detail = rawMsg.ifBlank { "dismissed after ${elapsedMs}ms" }
+                    onAuthCancelled("Google Sign-In closed ($detail).\nInstalled APK SHA-1: $sha1")
                 }
             } catch (e: NoCredentialException) {
                 Log.w(TAG, "No Google credential returned by Credential Manager: ${e.message}", e)
@@ -204,7 +208,8 @@ object AuthManager {
                         onAuthCancelled = { onAuthCancelled(null) }
                     )
                 } else {
-                    onAuthError(e.localizedMessage ?: "No Google account available on this device.")
+                    val sha1 = getInstalledAppSha1(context) ?: "unavailable"
+                    onAuthError("${e.localizedMessage ?: "No Google account available"}\nInstalled APK SHA-1: $sha1")
                 }
             } catch (e: GetCredentialException) {
                 Log.w(TAG, "Credential Manager error (${e.type}): ${e.message}", e)
@@ -216,13 +221,15 @@ object AuthManager {
                         onAuthCancelled = { onAuthCancelled(null) }
                     )
                 } else {
-                    onAuthError(e.localizedMessage ?: "Google Sign-In failed. Please try again.")
+                    val sha1 = getInstalledAppSha1(context) ?: "unavailable"
+                    onAuthError("${e.type}: ${e.localizedMessage ?: "Google Sign-In failed"}\nInstalled APK SHA-1: $sha1")
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Google Sign-In failed", e)
-                onAuthError(e.localizedMessage ?: "Sign-in failed. Please try again.")
+                val sha1 = getInstalledAppSha1(context) ?: "unavailable"
+                onAuthError("${e.localizedMessage ?: "Sign-in failed."}\nInstalled APK SHA-1: $sha1")
             }
         }
     }
@@ -283,10 +290,9 @@ object AuthManager {
             if (msg.contains("canceled", ignoreCase = true) || msg.contains("cancelled", ignoreCase = true)) {
                 onAuthCancelled()
             } else {
+                val sha1 = getInstalledAppSha1(activity) ?: "unavailable"
                 onAuthError(
-                    msg.ifBlank {
-                        "Google Sign-In failed. Check internet connection or add this APK's SHA-1 in Firebase Console."
-                    }
+                    "${msg.ifBlank { "Google Sign-In failed." }}\nInstalled APK SHA-1: $sha1"
                 )
             }
         }
@@ -353,6 +359,22 @@ object AuthManager {
             .getOrNull()
             ?.takeIf { it.isNotBlank() }
     }
+
+    fun getInstalledAppSha1(context: Context): String? = runCatching {
+        val pm = context.packageManager
+        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val info = pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+            val signingInfo = info.signingInfo ?: return null
+            if (signingInfo.hasMultipleSigners()) signingInfo.apkContentsSigners
+            else signingInfo.signingCertificateHistory
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES).signatures
+        }
+        val certBytes = signatures?.firstOrNull()?.toByteArray() ?: return null
+        val digest = MessageDigest.getInstance("SHA-1").digest(certBytes)
+        digest.joinToString(":") { "%02X".format(it) }
+    }.getOrNull()
 
     private tailrec fun Context.findActivity(): Activity? = when (this) {
         is Activity -> this
