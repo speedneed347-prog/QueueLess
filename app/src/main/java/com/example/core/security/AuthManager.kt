@@ -2,12 +2,15 @@ package com.example.core.security
 
 import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.util.Log
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -17,6 +20,7 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.auth.OAuthProvider
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -29,7 +33,8 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
 /**
- * Manages Firebase Authentication via Jetpack Credential Manager (Google Sign-In exclusively).
+ * Manages Firebase Authentication via Jetpack Credential Manager (primary Google Sign-In)
+ * with Firebase Google OAuth Custom Tab fallback when Play Services rejects temporary CI SHA-1 keys.
  * Uses strictly one credential option per GetCredentialRequest for Android 16 (API 36) reliability.
  */
 object AuthManager {
@@ -64,6 +69,27 @@ object AuthManager {
             onAuthSuccess(existing)
             return
         }
+
+        // Recover any pending web OAuth result if the Activity was recreated during sign-in
+        val pendingTask = Firebase.auth.pendingAuthResult
+        if (pendingTask != null) {
+            scope.launch {
+                try {
+                    val pendingUser = pendingTask.await().user
+                    if (pendingUser != null) {
+                        onAuthSuccess(pendingUser)
+                    } else {
+                        onUnauthenticated()
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    onUnauthenticated()
+                }
+            }
+            return
+        }
+
         val clientId = resolveDefaultWebClientId(context)
         if (clientId == null) {
             onUnauthenticated()
@@ -80,7 +106,8 @@ object AuthManager {
 
         scope.launch {
             try {
-                val result = credentialManager.getCredential(context, request)
+                val activityContext = context.findActivity() ?: context
+                val result = credentialManager.getCredential(activityContext, request)
                 val credential = result.credential
                 if (credential is CustomCredential &&
                     credential.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
@@ -108,7 +135,7 @@ object AuthManager {
         scope: CoroutineScope,
         onAuthSuccess: (FirebaseUser) -> Unit,
         onAuthError: (String) -> Unit,
-        onAuthCancelled: () -> Unit
+        onAuthCancelled: (String?) -> Unit
     ) {
         if (!isFirebaseInitialized(context)) {
             onAuthError("Firebase is not configured in this APK (missing app/google-services.json). Add google-services.json and rebuild, or export the APK from AI Studio.")
@@ -125,9 +152,10 @@ object AuthManager {
             .build()
 
         scope.launch {
+            val activity = context.findActivity()
+            val startTimeMs = System.currentTimeMillis()
             try {
-                val activityContext = context as? Activity ?: context
-                val result = credentialManager.getCredential(activityContext, request)
+                val result = credentialManager.getCredential(activity ?: context, request)
                 val credential = result.credential
                 if (credential is CustomCredential &&
                     credential.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
@@ -146,13 +174,120 @@ object AuthManager {
                     onAuthError("Unexpected credential type returned by Credential Manager.")
                 }
             } catch (e: GetCredentialCancellationException) {
-                Log.w(TAG, "Google Sign-In cancelled or dismissed: ${e.message}", e)
-                onAuthCancelled()
+                val elapsedMs = System.currentTimeMillis() - startTimeMs
+                Log.w(TAG, "Google Sign-In cancelled or dismissed after ${elapsedMs}ms: ${e.message}", e)
+                val msgLower = e.message.orEmpty().lowercase()
+                val looksLikeConfigRejection =
+                    msgLower.contains("developer console") ||
+                        msgLower.contains("28444") ||
+                        msgLower.contains("10:") ||
+                        elapsedMs < 800L
+                if (looksLikeConfigRejection && activity != null) {
+                    // Play Services often rejects temporary GitHub debug SHA-1 instantly as a cancellation.
+                    // Seamlessly open Firebase Google Web OAuth so the user gets the Google login page.
+                    launchGoogleWebOAuth(
+                        activity = activity,
+                        onAuthSuccess = onAuthSuccess,
+                        onAuthError = onAuthError,
+                        onAuthCancelled = { onAuthCancelled(null) }
+                    )
+                } else {
+                    onAuthCancelled("Google Sign-In sheet was closed. If no account picker appeared, tap 'Sign in via Google Browser' below.")
+                }
+            } catch (e: NoCredentialException) {
+                Log.w(TAG, "No Google credential returned by Credential Manager: ${e.message}", e)
+                if (activity != null) {
+                    launchGoogleWebOAuth(
+                        activity = activity,
+                        onAuthSuccess = onAuthSuccess,
+                        onAuthError = onAuthError,
+                        onAuthCancelled = { onAuthCancelled(null) }
+                    )
+                } else {
+                    onAuthError(e.localizedMessage ?: "No Google account available on this device.")
+                }
+            } catch (e: GetCredentialException) {
+                Log.w(TAG, "Credential Manager error (${e.type}): ${e.message}", e)
+                if (activity != null) {
+                    launchGoogleWebOAuth(
+                        activity = activity,
+                        onAuthSuccess = onAuthSuccess,
+                        onAuthError = onAuthError,
+                        onAuthCancelled = { onAuthCancelled(null) }
+                    )
+                } else {
+                    onAuthError(e.localizedMessage ?: "Google Sign-In failed. Please try again.")
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Google Sign-In failed", e)
                 onAuthError(e.localizedMessage ?: "Sign-in failed. Please try again.")
+            }
+        }
+    }
+
+    fun signInWithGoogleBrowser(
+        context: Context,
+        scope: CoroutineScope,
+        onAuthSuccess: (FirebaseUser) -> Unit,
+        onAuthError: (String) -> Unit,
+        onAuthCancelled: () -> Unit
+    ) {
+        if (!isFirebaseInitialized(context)) {
+            onAuthError("Firebase is not configured in this APK (missing app/google-services.json).")
+            return
+        }
+        val activity = context.findActivity()
+        if (activity == null) {
+            onAuthError("Unable to open Google sign-in window from this screen.")
+            return
+        }
+        scope.launch {
+            launchGoogleWebOAuth(
+                activity = activity,
+                onAuthSuccess = onAuthSuccess,
+                onAuthError = onAuthError,
+                onAuthCancelled = onAuthCancelled
+            )
+        }
+    }
+
+    private suspend fun launchGoogleWebOAuth(
+        activity: Activity,
+        onAuthSuccess: (FirebaseUser) -> Unit,
+        onAuthError: (String) -> Unit,
+        onAuthCancelled: () -> Unit
+    ) {
+        try {
+            val provider = OAuthProvider.newBuilder("google.com")
+                .addCustomParameter("prompt", "select_account")
+                .build()
+            val pending = Firebase.auth.pendingAuthResult
+            val authResult = if (pending != null) {
+                pending.await()
+            } else {
+                Firebase.auth.startActivityForSignInWithProvider(activity, provider).await()
+            }
+            val user = authResult.user
+            if (user != null) {
+                onAuthSuccess(user)
+            } else {
+                onAuthError("Google sign-in completed, but no user session was returned.")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val msg = e.localizedMessage.orEmpty()
+            Log.w(TAG, "Google Web OAuth failed: $msg", e)
+            if (msg.contains("canceled", ignoreCase = true) || msg.contains("cancelled", ignoreCase = true)) {
+                onAuthCancelled()
+            } else {
+                onAuthError(
+                    msg.ifBlank {
+                        "Google Sign-In failed. Check internet connection or add this APK's SHA-1 in Firebase Console."
+                    }
+                )
             }
         }
     }
@@ -175,7 +310,7 @@ object AuthManager {
                 } catch (e: Exception) {
                     Log.w(TAG, "Failed to clear credential state: ${e.message}")
                 } finally {
-                    Firebase.auth.signOut()
+                    runCatching { Firebase.auth.signOut() }
                     onComplete()
                 }
             }
@@ -203,7 +338,7 @@ object AuthManager {
         }
     }
 
-    private fun resolveDefaultWebClientId(context: Context): String? {
+    fun resolveDefaultWebClientId(context: Context): String? {
         val resId = context.resources.getIdentifier(
             "default_web_client_id",
             "string",
@@ -217,5 +352,11 @@ object AuthManager {
         return runCatching { context.getString(resId) }
             .getOrNull()
             ?.takeIf { it.isNotBlank() }
+    }
+
+    private tailrec fun Context.findActivity(): Activity? = when (this) {
+        is Activity -> this
+        is ContextWrapper -> baseContext.findActivity()
+        else -> null
     }
 }

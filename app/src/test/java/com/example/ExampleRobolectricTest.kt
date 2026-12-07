@@ -13,7 +13,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [34])
 class ExampleRobolectricTest {
 
     @Test
@@ -32,5 +32,6 @@ class ExampleRobolectricTest {
         assertNotNull(container.networkMonitor)
         assertNotNull(container.firestoreDatabaseId)
         AuthManager.isFirebaseInitialized(context)
+        AuthManager.resolveDefaultWebClientId(context)
     }
 }

@@ -399,10 +399,6 @@ fun SignInScreen(
 
                         Button(
                             onClick = {
-                                if (!isOnline) {
-                                    errorMessage = "Internet connection is required to sign in."
-                                    return@Button
-                                }
                                 errorMessage = null
                                 isLoading = true
                                 AuthManager.signInWithGoogleInteractive(
@@ -417,8 +413,11 @@ fun SignInScreen(
                                         isLoading = false
                                         errorMessage = msg
                                     },
-                                    onAuthCancelled = {
+                                    onAuthCancelled = { hint ->
                                         isLoading = false
+                                        if (!hint.isNullOrBlank()) {
+                                            errorMessage = hint
+                                        }
                                     }
                                 )
                             },
@@ -443,6 +442,41 @@ fun SignInScreen(
                                 Spacer(modifier = Modifier.width(10.dp))
                                 Text(strings.continueWithGoogle)
                             }
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                errorMessage = null
+                                isLoading = true
+                                AuthManager.signInWithGoogleBrowser(
+                                    context = context,
+                                    scope = scope,
+                                    onAuthSuccess = { user ->
+                                        isLoading = false
+                                        onAuthSuccess(user)
+                                    },
+                                    onAuthError = { msg ->
+                                        isLoading = false
+                                        errorMessage = msg
+                                    },
+                                    onAuthCancelled = {
+                                        isLoading = false
+                                    }
+                                )
+                            },
+                            enabled = !isLoading,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("google_browser_sign_in_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Language,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Sign in via Google Browser")
                         }
 
                         Row(

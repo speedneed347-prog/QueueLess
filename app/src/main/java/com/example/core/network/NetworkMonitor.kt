@@ -18,8 +18,7 @@ class NetworkMonitor(context: Context) {
     fun isCurrentlyOnline(): Boolean = runCatching {
         val activeNetwork = connectivityManager.activeNetwork ?: return false
         val caps = connectivityManager.getNetworkCapabilities(activeNetwork) ?: return false
-        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }.getOrDefault(true)
 
     val isOnlineFlow: Flow<Boolean> = callbackFlow {
