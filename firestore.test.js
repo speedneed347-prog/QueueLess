@@ -764,3 +764,110 @@ test("Owner manages dynamic features, staffProfiles, and slotBookings with stric
   );
 });
 
+// =============================================================================
+// 11. FIRESTORE INLINE PHOTOS (SHOP COVER, GALLERY & SERVICE ITEM PHOTOS)
+// =============================================================================
+test("Owner can store compressed shop and service photos in Firestore; oversized or unauthorized photo writes fail", async () => {
+  const ownerDb = testEnv.authenticatedContext(OWNER_UID, {
+    email: "owner@cafe.example",
+    email_verified: true,
+  }).firestore();
+  const attackerDb = testEnv.authenticatedContext(ATTACKER_UID).firestore();
+  const ts = pastDate(3000);
+  const sampleBase64 = "a".repeat(2048);
+
+  // Create restaurant with cover photo + 2 gallery photos
+  await assertSucceeds(
+    ownerDb.collection("businesses").doc("biz_cafe").set({
+      ownerId: OWNER_UID,
+      name: "Bengal Spice Kitchen",
+      category: "RESTAURANT",
+      description: "Authentic Bengali & Mughlai dishes",
+      address: "18 Park Street",
+      city: "Kolkata",
+      timezone: "Asia/Kolkata",
+      openingHoursSummary: "10:00 - 23:00",
+      coverImageBase64: sampleBase64,
+      galleryImagesBase64: [sampleBase64, sampleBase64],
+      schedulingPolicy: "SHARED_QUEUE",
+      verificationStatus: "PENDING_VERIFICATION",
+      suspended: false,
+      acceptingTokens: false,
+      maxActiveTokensPerCustomer: 2,
+      noShowGraceMinutes: 10,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Owner updates shop photos cleanly
+  await assertSucceeds(
+    ownerDb.collection("businesses").doc("biz_cafe").update({
+      coverImageBase64: "b".repeat(4096),
+      galleryImagesBase64: [sampleBase64, sampleBase64, sampleBase64],
+      updatedAt: pastDate(1500),
+    })
+  );
+
+  // More than 3 gallery photos MUST fail
+  await assertFails(
+    ownerDb.collection("businesses").doc("biz_cafe").update({
+      galleryImagesBase64: [sampleBase64, sampleBase64, sampleBase64, sampleBase64],
+      updatedAt: pastDate(1200),
+    })
+  );
+
+  // Oversized cover photo (> 180,000 chars) MUST fail
+  await assertFails(
+    ownerDb.collection("businesses").doc("biz_cafe").update({
+      coverImageBase64: "x".repeat(180001),
+      updatedAt: pastDate(1100),
+    })
+  );
+
+  // Attacker cannot tamper with shop photos
+  await assertFails(
+    attackerDb.collection("businesses").doc("biz_cafe").update({
+      coverImageBase64: sampleBase64,
+      updatedAt: pastDate(1000),
+    })
+  );
+
+  // Owner creates dish with photo + description
+  await assertSucceeds(
+    ownerDb.collection("businesses").doc("biz_cafe").collection("services").doc("dish_biryani").set({
+      businessId: "biz_cafe",
+      ownerId: OWNER_UID,
+      name: "Mutton Biryani",
+      description: "Slow-cooked aromatic basmati rice with tender mutton and aloo.",
+      tokenPrefix: "M",
+      estimatedDurationMinutes: 20,
+      maxDailyTokens: 200,
+      active: true,
+      itemType: "MENU_ITEM",
+      price: 280,
+      available: true,
+      imageBase64: sampleBase64,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Owner updates dish photo
+  await assertSucceeds(
+    ownerDb.collection("businesses").doc("biz_cafe").collection("services").doc("dish_biryani").update({
+      imageBase64: "c".repeat(4096),
+      updatedAt: pastDate(800),
+    })
+  );
+
+  // Oversized service photo (> 180,000 chars) MUST fail
+  await assertFails(
+    ownerDb.collection("businesses").doc("biz_cafe").collection("services").doc("dish_biryani").update({
+      imageBase64: "y".repeat(180001),
+      updatedAt: pastDate(700),
+    })
+  );
+});
+
+

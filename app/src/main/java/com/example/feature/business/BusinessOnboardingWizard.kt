@@ -53,6 +53,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -60,6 +63,10 @@ import com.example.core.common.AppLanguage
 import com.example.core.designsystem.StatusPill
 import com.example.core.designsystem.StatusTone
 import com.example.core.location.GeoPointData
+import com.example.core.media.FirestoreBase64Image
+import com.example.core.media.FirestorePhotoCodec
+import com.example.core.media.ShopPhotosEditorSection
+import com.example.core.media.SinglePhotoPickerCard
 import com.example.data.repository.DraftCatalogEntry
 import com.example.data.repository.DraftStaffEntry
 import com.example.domain.engine.BusinessCategoryBlueprints
@@ -89,6 +96,8 @@ data class BusinessOnboardingDraft(
     val paymentInstructions: String = "",
     val enabledFeatures: Set<BusinessFeature> = BusinessCategoryBlueprints.forCategory(BusinessCategory.SALON).recommendedFeatures,
     val customFeatures: List<String> = emptyList(),
+    val coverImageBase64: String? = null,
+    val galleryImagesBase64: List<String> = emptyList(),
     val items: List<DraftCatalogEntry> = emptyList(),
     val staff: List<DraftStaffEntry> = emptyList()
 )
@@ -272,9 +281,13 @@ fun BusinessOnboardingWizard(
     }
     var customFeatures by remember { mutableStateOf<List<String>>(emptyList()) }
     var customFeatureInput by remember { mutableStateOf("") }
+    var coverImageBase64 by remember { mutableStateOf<String?>(null) }
+    var galleryImagesBase64 by remember { mutableStateOf<List<String>>(emptyList()) }
 
     var catalogItems by remember { mutableStateOf<List<DraftCatalogEntry>>(emptyList()) }
     var newItemName by remember { mutableStateOf("") }
+    var newItemDescription by remember { mutableStateOf("") }
+    var newItemImageBase64 by remember { mutableStateOf<String?>(null) }
     var newItemPrice by remember { mutableStateOf("") }
     var newItemOfferPrice by remember { mutableStateOf("") }
     var newItemDuration by remember { mutableStateOf("30") }
@@ -314,6 +327,8 @@ fun BusinessOnboardingWizard(
         paymentInstructions = paymentInstructions,
         enabledFeatures = enabledFeatures,
         customFeatures = customFeatures,
+        coverImageBase64 = coverImageBase64,
+        galleryImagesBase64 = galleryImagesBase64,
         items = catalogItems,
         staff = staffList
     )
@@ -339,6 +354,8 @@ fun BusinessOnboardingWizard(
         enabledFeatures = d.enabledFeatures
         featuresCustomized = true
         customFeatures = d.customFeatures
+        coverImageBase64 = d.coverImageBase64
+        galleryImagesBase64 = d.galleryImagesBase64
         catalogItems = d.items
         staffList = d.staff
         draftPromptDismissed = true
@@ -525,6 +542,17 @@ fun BusinessOnboardingWizard(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
+                item {
+                    ShopPhotosEditorSection(
+                        coverPhotoBase64 = coverImageBase64,
+                        galleryPhotosBase64 = galleryImagesBase64,
+                        isBn = isBn,
+                        isOnline = isOnline,
+                        showSaveButton = false,
+                        onCoverPhotoChanged = { coverImageBase64 = it },
+                        onGalleryPhotosChanged = { galleryImagesBase64 = it }
+                    )
+                }
             }
 
             2 -> {
@@ -639,38 +667,11 @@ fun BusinessOnboardingWizard(
                     }
                 }
                 item {
-                    Text(
-                        text = if (isBn) "প্রতি স্লটের সময়কাল (মিনিট)" else "Default Booking Slot Duration",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(listOf(15, 20, 30, 45, 60, 90)) { dur ->
-                            FilterChip(
-                                selected = slotDurationMinutes == dur,
-                                onClick = { slotDurationMinutes = dur },
-                                label = { Text("$dur min") }
-                            )
-                        }
-                    }
-                }
-                item {
-                    OutlinedTextField(
-                        value = capacityPerSlot.toString(),
-                        onValueChange = { v -> capacityPerSlot = (v.filter(Char::isDigit).toIntOrNull() ?: 1).coerceIn(1, 500) },
-                        label = { Text("Capacity per Slot (${blueprint.availabilityUnitEn})") },
-                        supportingText = { Text("e.g. number of chairs, tables, rooms, service bays, or seats available at the same time") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-                item {
                     OutlinedTextField(
                         value = paymentInstructions,
                         onValueChange = { paymentInstructions = it },
-                        label = { Text(if (isBn) "পেমেন্ট নির্দেশনা (ঐচ্ছিক)" else "Payment Instructions (Optional)") },
-                        placeholder = { Text("e.g. Pay at counter via Cash / UPI / bKash") },
+                        label = { Text(if (isBn) "পেমেন্ট নির্দেশনা (ঐচ্ছিক)" else "Accepted Payment Methods (Optional)") },
+                        placeholder = { Text("e.g. Cash / UPI / bKash / Card") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -685,7 +686,7 @@ fun BusinessOnboardingWizard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (isBn) "আপনার ব্যবসার প্রয়োজনীয় ফিচার চালু রাখুন" else "Enable only the features you actually need",
+                            text = if (isBn) "আপনার ব্যবসার প্রয়োজনীয় ফিচার চালু রাখুন" else "Choose what details to display on your shop page",
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.weight(1f)
                         )
@@ -699,7 +700,10 @@ fun BusinessOnboardingWizard(
                         }
                     }
                 }
-                items(BusinessFeature.entries, key = { it.name }) { feature ->
+                val directoryFeatures = BusinessFeature.entries.filter {
+                    it != BusinessFeature.BOOKING && it != BusinessFeature.QUEUE
+                }
+                items(directoryFeatures, key = { it.name }) { feature ->
                     val checked = enabledFeatures.contains(feature)
                     val isRecommended = blueprint.recommendedFeatures.contains(feature)
                     Card(
@@ -810,6 +814,31 @@ fun BusinessOnboardingWizard(
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth().testTag("wizard_item_name")
                             )
+                            OutlinedTextField(
+                                value = newItemDescription,
+                                onValueChange = { newItemDescription = it.take(300) },
+                                label = { Text(if (isBn) "বিবরণ (ঐচ্ছিক)" else "Description (Optional)") },
+                                placeholder = {
+                                    Text(
+                                        if (isBn) "যেমন: খাবারের উপকরণ বা হেয়ারকাট স্টাইলের বিবরণ লিখুন"
+                                        else "e.g. Describe ingredients, haircut style, or what's included"
+                                    )
+                                },
+                                minLines = 2,
+                                maxLines = 3,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            SinglePhotoPickerCard(
+                                title = if (isBn) "${blueprint.itemSingularBn}-এর ফটো (ঐচ্ছিক)" else "${blueprint.itemSingularEn} Photo (Optional)",
+                                subtitle = if (isBn) "ছবির পাশে বিবরণসহ গ্রাহকদের দেখানো হবে" else "Shown beside description so customers can preview before visiting",
+                                photoBase64 = newItemImageBase64,
+                                isBn = isBn,
+                                maxDimensionPx = 480,
+                                maxBase64Chars = FirestorePhotoCodec.MAX_SERVICE_BASE64_CHARS,
+                                aspectRatio = 4f / 3f,
+                                testTagPrefix = "wizard_item_photo",
+                                onPhotoChanged = { newItemImageBase64 = it }
+                            )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedTextField(
                                     value = newItemPrice,
@@ -860,15 +889,19 @@ fun BusinessOnboardingWizard(
                                     if (clean.length >= 2) {
                                         val entry = DraftCatalogEntry(
                                             name = clean,
+                                            description = newItemDescription.trim(),
                                             price = newItemPrice.toDoubleOrNull() ?: 0.0,
                                             offerPrice = newItemOfferPrice.toDoubleOrNull(),
                                             durationMinutes = (newItemDuration.toIntOrNull() ?: blueprint.defaultSlotDurationMinutes).coerceIn(5, 240),
                                             stockQuantity = if (blueprint.supportsStock) newItemStock.toIntOrNull() else null,
                                             capacity = if (blueprint.supportsCapacityPerItem) newItemStock.toIntOrNull() else null,
-                                            unitLabel = newItemUnit.trim().ifBlank { blueprint.unitHint }
+                                            unitLabel = newItemUnit.trim().ifBlank { blueprint.unitHint },
+                                            imageBase64 = newItemImageBase64
                                         )
                                         catalogItems = catalogItems + entry
                                         newItemName = ""
+                                        newItemDescription = ""
+                                        newItemImageBase64 = null
                                         newItemPrice = ""
                                         newItemOfferPrice = ""
                                         newItemStock = ""
@@ -897,16 +930,34 @@ fun BusinessOnboardingWizard(
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
+                                if (!item.imageBase64.isNullOrBlank()) {
+                                    FirestoreBase64Image(
+                                        base64 = item.imageBase64,
+                                        contentDescription = item.name,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(64.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(item.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                    if (item.description.isNotBlank()) {
+                                        Text(
+                                            item.description,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 2
+                                        )
+                                    }
                                     Text(
                                         "$currencySymbol${item.offerPrice ?: item.price} • ${item.durationMinutes} min" +
                                             (item.stockQuantity?.let { " • Stock: $it" } ?: ""),
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.primary
                                     )
                                 }
                                 IconButton(onClick = { catalogItems = catalogItems.filterIndexed { i, _ -> i != idx } }) {
@@ -1024,6 +1075,17 @@ fun BusinessOnboardingWizard(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            if (!coverImageBase64.isNullOrBlank()) {
+                                FirestoreBase64Image(
+                                    base64 = coverImageBase64,
+                                    contentDescription = name,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(160.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                )
+                            }
                             StatusPill(if (isBn) category.bengaliName else category.displayName, StatusTone.INFO)
                             Text(name.ifBlank { "(Business Name Missing)" }, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                             if (description.isNotBlank()) {
@@ -1033,14 +1095,19 @@ fun BusinessOnboardingWizard(
                             Text("Address: $address, $city", style = MaterialTheme.typography.bodyMedium)
                             if (phone.isNotBlank()) Text("Phone: $phone", style = MaterialTheme.typography.bodyMedium)
                             Text("Hours: ${workingDays.joinToString(", ")} • $openTime - $closeTime ($timezone)", style = MaterialTheme.typography.bodyMedium)
-                            Text("Booking Engine: $slotDurationMinutes min slots • $capacityPerSlot ${blueprint.availabilityUnitEn}/slot", style = MaterialTheme.typography.bodySmall)
+                            val shopPhotoCount = (if (!coverImageBase64.isNullOrBlank()) 1 else 0) + galleryImagesBase64.size
+                            Text(
+                                text = if (isBn) "দোকানের ফটো: $shopPhotoCount টি" else "Shop Photos: $shopPhotoCount uploaded",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
                             Text(
                                 text = if (selectedLocation != null) "Google Maps Pin: Set (Customers get nearest sort & 1-tap directions)" else "Google Maps Pin: Not set yet (you can add later in Profile)",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (selectedLocation != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             HorizontalDivider()
-                            Text("Enabled Features (${enabledFeatures.size})", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                            Text("Enabled Sections (${enabledFeatures.size})", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 enabledFeatures.forEach { f ->
                                     StatusPill(if (isBn) f.bengaliName else f.displayName, StatusTone.OPEN)
@@ -1082,9 +1149,9 @@ fun BusinessOnboardingWizard(
                             )
                             Text(
                                 text = if (isBn) {
-                                    "প্রকাশ করার পরেই আপনার ড্যাশবোর্ড চালু হবে এবং সুপার অ্যাডমিন যাচাইয়ের পর গ্রাহকরা আপনাকে দেখতে পাবেন।"
+                                    "প্রকাশ করার পরেই আপনার ড্যাশবোর্ড চালু হবে এবং সুপার অ্যাডমিন যাচাইয়ের পর কাছের গ্রাহকরা আপনার দোকান খোলা আছে কিনা, সব সেবা ও কর্মীদের তথ্য দেখতে পাবেন।"
                                 } else {
-                                    "Your adaptive Business Dashboard activates immediately. Once verified by Super Admin, customers can discover your business, browse your catalog, and book live slots."
+                                    "Your Business Dashboard activates immediately. Once verified, nearby customers can see if you are open right now, view your services and team members, and navigate straight to your shop."
                                 },
                                 style = MaterialTheme.typography.bodyMedium
                             )

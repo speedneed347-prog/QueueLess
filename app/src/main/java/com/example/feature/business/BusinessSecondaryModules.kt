@@ -237,7 +237,7 @@ fun BusinessWorkingHoursModule(
     ) {
         item {
             Text(
-                if (isBn) "কর্মঘণ্টা, স্লট ও ছুটির দিন" else "Working Hours, Slots & Holidays",
+                if (isBn) "খোলা থাকার সময় ও ছুটির দিন" else "Working Hours & Holidays",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
@@ -254,7 +254,7 @@ fun BusinessWorkingHoursModule(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(if (isBn) "সাময়িকভাবে বন্ধ রাখুন" else "Temporarily Closed", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                        Text("Immediately blocks new bookings until reopened.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Immediately shows your shop as closed to customers until reopened.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Switch(checked = temporarilyClosed, onCheckedChange = { temporarilyClosed = it })
                 }
@@ -291,24 +291,6 @@ fun BusinessWorkingHoursModule(
                     modifier = Modifier.weight(1f)
                 )
             }
-        }
-        item {
-            Text("Booking Slot Duration", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            Spacer(modifier = Modifier.height(6.dp))
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(listOf(15, 20, 30, 45, 60, 90, 120)) { dur ->
-                    FilterChip(selected = slotDuration == dur, onClick = { slotDuration = dur }, label = { Text("$dur min") })
-                }
-            }
-        }
-        item {
-            OutlinedTextField(
-                value = capacityPerSlot.toString(),
-                onValueChange = { capacityPerSlot = (it.filter(Char::isDigit).toIntOrNull() ?: 1).coerceIn(1, 500) },
-                label = { Text("Capacity per Slot (${blueprint.availabilityUnitEn})") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
         }
         item {
             Text("Upcoming Holidays / Closed Dates", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
@@ -422,7 +404,7 @@ fun BusinessStaffManagementModule(
                         EmptyStateCard(
                             icon = Icons.Rounded.Groups,
                             title = "No ${blueprint.staffTitleEn.lowercase()} added yet",
-                            body = "Add staff profiles so customers can choose their preferred ${blueprint.staffRoleDefault.lowercase()} when booking.",
+                            body = "Add your team members so customers can see who is available to serve them before visiting.",
                             actionLabel = "Add Team Member",
                             onAction = { showAddStaffDialog = true }
                         )
@@ -842,7 +824,10 @@ fun BusinessSettingsModule(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        items(BusinessFeature.entries, key = { it.name }) { feature ->
+        val directoryFeatures = BusinessFeature.entries.filter {
+            it != BusinessFeature.BOOKING && it != BusinessFeature.QUEUE
+        }
+        items(directoryFeatures, key = { it.name }) { feature ->
             val checked = enabledFeatures.contains(feature)
             Card(
                 shape = MaterialTheme.shapes.medium,

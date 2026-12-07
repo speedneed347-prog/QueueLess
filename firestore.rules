@@ -110,29 +110,33 @@ service cloud.firestore {
       return data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
              data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
              isValidBusinessCategory(data.category) &&
-             (!('description' in data) || data.description == null || (data.description is string && data.description.size() <= 500)) &&
+             (data.get('description', null) == null || (data.description is string && data.description.size() <= 500)) &&
              data.address is string && data.address.size() >= 3 && data.address.size() <= 240 &&
              data.city is string && data.city.size() >= 2 && data.city.size() <= 80 &&
-             (!('latitude' in data) || data.latitude == null || (data.latitude is number && data.latitude >= -90 && data.latitude <= 90)) &&
-             (!('longitude' in data) || data.longitude == null || (data.longitude is number && data.longitude >= -180 && data.longitude <= 180)) &&
-             (!('googleMapsUrl' in data) || data.googleMapsUrl == null || (data.googleMapsUrl is string && data.googleMapsUrl.size() <= 500)) &&
-             (!('contactPhone' in data) || data.contactPhone == null || (data.contactPhone is string && data.contactPhone.size() <= 30)) &&
+             (data.get('latitude', null) == null || (data.latitude is number && data.latitude >= -90 && data.latitude <= 90)) &&
+             (data.get('longitude', null) == null || (data.longitude is number && data.longitude >= -180 && data.longitude <= 180)) &&
+             (data.get('googleMapsUrl', null) == null || (data.googleMapsUrl is string && data.googleMapsUrl.size() <= 500)) &&
+             (data.get('contactPhone', null) == null || (data.contactPhone is string && data.contactPhone.size() <= 30)) &&
              data.timezone is string && data.timezone.size() >= 3 && data.timezone.size() <= 64 &&
              data.openingHoursSummary is string && data.openingHoursSummary.size() >= 3 && data.openingHoursSummary.size() <= 160 &&
-             (!('workingDays' in data) || data.workingDays == null || (data.workingDays is list && data.workingDays.size() <= 7)) &&
-             (!('openTime' in data) || data.openTime == null || (data.openTime is string && data.openTime.matches('^[0-2][0-9]:[0-5][0-9]$'))) &&
-             (!('closeTime' in data) || data.closeTime == null || (data.closeTime is string && data.closeTime.matches('^[0-2][0-9]:[0-5][0-9]$'))) &&
-             (!('slotDurationMinutes' in data) || data.slotDurationMinutes == null || (data.slotDurationMinutes is int && data.slotDurationMinutes >= 5 && data.slotDurationMinutes <= 240)) &&
-             (!('capacityPerSlot' in data) || data.capacityPerSlot == null || (data.capacityPerSlot is int && data.capacityPerSlot >= 1 && data.capacityPerSlot <= 500)) &&
-             (!('temporarilyClosed' in data) || data.temporarilyClosed == null || data.temporarilyClosed is bool) &&
-             (!('holidays' in data) || data.holidays == null || (data.holidays is list && data.holidays.size() <= 60)) &&
-             (!('enabledFeatures' in data) || data.enabledFeatures == null || (data.enabledFeatures is list && data.enabledFeatures.size() <= 20)) &&
-             (!('customFeatures' in data) || data.customFeatures == null || (data.customFeatures is list && data.customFeatures.size() <= 20)) &&
-             (!('currencyCode' in data) || data.currencyCode == null || (data.currencyCode is string && data.currencyCode.size() >= 1 && data.currencyCode.size() <= 8)) &&
-             (!('paymentInstructions' in data) || data.paymentInstructions == null || (data.paymentInstructions is string && data.paymentInstructions.size() <= 240)) &&
+             (data.get('workingDays', null) == null || (data.workingDays is list && data.workingDays.size() <= 7)) &&
+             (data.get('openTime', null) == null || (data.openTime is string && data.openTime.matches('^[0-2][0-9]:[0-5][0-9]$'))) &&
+             (data.get('closeTime', null) == null || (data.closeTime is string && data.closeTime.matches('^[0-2][0-9]:[0-5][0-9]$'))) &&
+             (data.get('slotDurationMinutes', null) == null || (data.slotDurationMinutes is int && data.slotDurationMinutes >= 5 && data.slotDurationMinutes <= 240)) &&
+             (data.get('capacityPerSlot', null) == null || (data.capacityPerSlot is int && data.capacityPerSlot >= 1 && data.capacityPerSlot <= 500)) &&
+             (data.get('temporarilyClosed', null) == null || data.temporarilyClosed is bool) &&
+             (data.get('holidays', null) == null || (data.holidays is list && data.holidays.size() <= 60)) &&
+             (data.get('enabledFeatures', null) == null || (data.enabledFeatures is list && data.enabledFeatures.size() <= 20)) &&
+             (data.get('customFeatures', null) == null || (data.customFeatures is list && data.customFeatures.size() <= 20)) &&
+             (data.get('currencyCode', null) == null || (data.currencyCode is string && data.currencyCode.size() >= 1 && data.currencyCode.size() <= 8)) &&
+             (data.get('paymentInstructions', null) == null || (data.paymentInstructions is string && data.paymentInstructions.size() <= 240)) &&
+             (data.get('coverImageBase64', null) == null || (data.coverImageBase64 is string && data.coverImageBase64.size() <= 180000)) &&
+             (data.get('galleryImagesBase64', null) == null || (
+               data.galleryImagesBase64 is list && data.galleryImagesBase64.size() <= 3
+             )) &&
              data.schedulingPolicy in ['SHARED_QUEUE', 'COUNTER_SPECIFIC', 'SERVICE_SPECIFIC'] &&
              data.verificationStatus in ['PENDING_VERIFICATION', 'VERIFIED', 'REJECTED'] &&
-             (!('verificationNotes' in data) || data.verificationNotes == null || (data.verificationNotes is string && data.verificationNotes.size() <= 400)) &&
+             (data.get('verificationNotes', null) == null || (data.verificationNotes is string && data.verificationNotes.size() <= 400)) &&
              data.suspended is bool &&
              data.acceptingTokens is bool &&
              data.maxActiveTokensPerCustomer is int && data.maxActiveTokensPerCustomer >= 1 && data.maxActiveTokensPerCustomer <= 10 &&
@@ -160,6 +164,7 @@ service cloud.firestore {
              (!('unitLabel' in data) || data.unitLabel == null || (data.unitLabel is string && data.unitLabel.size() <= 40)) &&
              (!('assignedStaffName' in data) || data.assignedStaffName == null || (data.assignedStaffName is string && data.assignedStaffName.size() <= 80)) &&
              (!('categoryTag' in data) || data.categoryTag == null || (data.categoryTag is string && data.categoryTag.size() <= 40)) &&
+             (!('imageBase64' in data) || data.imageBase64 == null || (data.imageBase64 is string && data.imageBase64.size() <= 180000)) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -439,38 +444,40 @@ service cloud.firestore {
                          'workingDays', 'openTime', 'closeTime', 'slotDurationMinutes',
                          'capacityPerSlot', 'temporarilyClosed', 'holidays',
                          'enabledFeatures', 'customFeatures', 'currencyCode', 'paymentInstructions',
+                         'coverImageBase64', 'galleryImagesBase64',
                          'schedulingPolicy',
                          'verificationStatus', 'verificationNotes', 'suspended', 'acceptingTokens',
                          'maxActiveTokensPerCustomer', 'noShowGraceMinutes', 'createdAt', 'updatedAt'
                        ]) &&
                        isValidBusiness(incoming());
 
-      allow update: if isValidId(businessId) &&
-                       isSignedIn() &&
-                       isValidBusiness(incoming()) &&
-                       incoming().ownerId == existing().ownerId &&
-                       incoming().createdAt == existing().createdAt && (
+      allow update: if isSignedIn() &&
+                       isValidId(businessId) &&
+                       request.resource.data.ownerId == resource.data.ownerId &&
+                       request.resource.data.createdAt == resource.data.createdAt && (
                          // Action 1: Super Admin verification / suspension moderation
                          (isSuperAdmin() &&
-                          incoming().diff(existing()).affectedKeys().hasOnly([
+                          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                             'verificationStatus', 'verificationNotes', 'suspended', 'updatedAt'
                           ])) ||
                          // Action 2: Owner updates business settings (cannot touch verificationStatus or suspended)
-                         (existing().ownerId == request.auth.uid &&
-                          existing().suspended == false &&
-                          incoming().verificationStatus == existing().verificationStatus &&
-                          incoming().suspended == existing().suspended &&
-                          incoming().diff(existing()).affectedKeys().hasOnly([
+                         (resource.data.ownerId == request.auth.uid &&
+                          resource.data.suspended == false &&
+                          request.resource.data.verificationStatus == resource.data.verificationStatus &&
+                          request.resource.data.suspended == resource.data.suspended &&
+                          request.resource.data.diff(resource.data).affectedKeys().hasOnly([
                             'name', 'category', 'description', 'address', 'city',
                             'latitude', 'longitude', 'googleMapsUrl',
                             'contactPhone', 'timezone', 'openingHoursSummary',
                             'workingDays', 'openTime', 'closeTime', 'slotDurationMinutes',
                             'capacityPerSlot', 'temporarilyClosed', 'holidays',
                             'enabledFeatures', 'customFeatures', 'currencyCode', 'paymentInstructions',
+                            'coverImageBase64', 'galleryImagesBase64',
                             'schedulingPolicy', 'acceptingTokens',
                             'maxActiveTokensPerCustomer', 'noShowGraceMinutes', 'updatedAt'
                           ]))
-                       );
+                       ) &&
+                       isValidBusiness(request.resource.data);
 
       allow delete: if isValidId(businessId) && isSuperAdmin();
 
@@ -502,7 +509,7 @@ service cloud.firestore {
                            'businessId', 'ownerId', 'name', 'description', 'tokenPrefix',
                            'estimatedDurationMinutes', 'maxDailyTokens', 'active',
                            'itemType', 'price', 'offerPrice', 'available', 'stockQuantity',
-                           'capacity', 'unitLabel', 'assignedStaffName', 'categoryTag',
+                           'capacity', 'unitLabel', 'assignedStaffName', 'categoryTag', 'imageBase64',
                            'createdAt', 'updatedAt'
                          ]) &&
                          isValidServiceItem(incoming(), businessId) &&
@@ -521,7 +528,7 @@ service cloud.firestore {
                               'name', 'description', 'tokenPrefix',
                               'estimatedDurationMinutes', 'maxDailyTokens', 'active',
                               'itemType', 'price', 'offerPrice', 'available', 'stockQuantity',
-                              'capacity', 'unitLabel', 'assignedStaffName', 'categoryTag', 'updatedAt'
+                              'capacity', 'unitLabel', 'assignedStaffName', 'categoryTag', 'imageBase64', 'updatedAt'
                             ]))
                          );
 

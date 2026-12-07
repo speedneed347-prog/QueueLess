@@ -1,7 +1,9 @@
 package com.example.feature.customer
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -38,18 +41,20 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.Badge
-import androidx.compose.material.icons.rounded.ConfirmationNumber
+import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Directions
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.NearMe
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
@@ -86,6 +91,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -101,7 +109,6 @@ import com.example.core.common.UiState
 import com.example.core.database.LocalAppPreferences
 import com.example.core.designsystem.EmptyStateCard
 import com.example.core.designsystem.ErrorStateCard
-import com.example.core.designsystem.LargeTokenNumberChip
 import com.example.core.designsystem.LoadingStateView
 import com.example.core.designsystem.OfflineStatusBanner
 import com.example.core.designsystem.StatusPill
@@ -109,22 +116,20 @@ import com.example.core.designsystem.StatusTone
 import com.example.core.designsystem.VerifiedBadge
 import com.example.core.location.GeoPointData
 import com.example.core.location.LocationHelper
+import com.example.core.media.FirestoreBase64Image
+import com.example.core.media.FullScreenPhotoViewerDialog
 import com.example.domain.engine.BusinessCategoryBlueprints
+import com.example.domain.engine.BusinessOpenState
 import com.example.domain.engine.SlotAvailabilityEngine
 import com.example.domain.model.AppRole
-import com.example.domain.model.Booking
 import com.example.domain.model.Business
 import com.example.domain.model.BusinessCategory
 import com.example.domain.model.BusinessFeature
-import com.example.domain.model.ServiceItem
-import com.example.domain.model.SlotBooking
-import com.example.domain.model.SlotBookingStatus
-import com.example.domain.model.TokenStatus
 import com.example.feature.session.SessionViewModel
 import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.launch
 
-private enum class CustomerTab { HOME, TOKENS, DISCOVER, ALERTS, PROFILE }
+private enum class CustomerTab { HOME, SAVED, DISCOVER, ALERTS, PROFILE }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -145,6 +150,7 @@ fun CustomerWorkspace(
     val scope = rememberCoroutineScope()
     var currentTab by remember { mutableStateOf(CustomerTab.HOME) }
     var selectedBusiness by remember { mutableStateOf<Business?>(null) }
+    var preselectedCategory by remember { mutableStateOf<BusinessCategory?>(null) }
 
     var hasLocationPermission by remember { mutableStateOf(LocationHelper.hasLocationPermission(context)) }
     var customerLocation by remember { mutableStateOf<GeoPointData?>(null) }
@@ -193,9 +199,6 @@ fun CustomerWorkspace(
     val businessesState by sessionViewModel.verifiedBusinesses.collectAsStateWithLifecycle()
     val cachedBusinesses by sessionViewModel.cachedBusinesses.collectAsStateWithLifecycle()
     val favorites by sessionViewModel.favorites.collectAsStateWithLifecycle()
-    val bookingsState by sessionViewModel.bookings.collectAsStateWithLifecycle()
-    val slotBookingsState by sessionViewModel.customerSlotBookings.collectAsStateWithLifecycle()
-    val cachedBookings by sessionViewModel.cachedBookings.collectAsStateWithLifecycle()
     val notificationsState by sessionViewModel.notifications.collectAsStateWithLifecycle()
     val authorizedRoles by sessionViewModel.authorizedRoles.collectAsStateWithLifecycle()
 
@@ -217,6 +220,7 @@ fun CustomerWorkspace(
         return
     }
 
+    val isBn = preferences.language == AppLanguage.BENGALI
     Scaffold(
         topBar = {
             TopAppBar(
@@ -224,7 +228,7 @@ fun CustomerWorkspace(
                     Text(
                         text = when (currentTab) {
                             CustomerTab.HOME -> strings.appName
-                            CustomerTab.TOKENS -> strings.navMyTokens
+                            CustomerTab.SAVED -> if (isBn) "সংরক্ষিত দোকান" else "Saved Shops"
                             CustomerTab.DISCOVER -> strings.navDiscover
                             CustomerTab.ALERTS -> strings.navNotifications
                             CustomerTab.PROFILE -> strings.navProfile
@@ -260,18 +264,18 @@ fun CustomerWorkspace(
                     modifier = Modifier.testTag("customer_tab_home")
                 )
                 NavigationBarItem(
-                    selected = currentTab == CustomerTab.TOKENS,
-                    onClick = { currentTab = CustomerTab.TOKENS },
-                    icon = { Icon(if (currentTab == CustomerTab.TOKENS) Icons.Rounded.ConfirmationNumber else Icons.Outlined.ConfirmationNumber, contentDescription = strings.navMyTokens) },
-                    label = { Text(strings.navMyTokens, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    modifier = Modifier.testTag("customer_tab_tokens")
-                )
-                NavigationBarItem(
                     selected = currentTab == CustomerTab.DISCOVER,
                     onClick = { currentTab = CustomerTab.DISCOVER },
                     icon = { Icon(if (currentTab == CustomerTab.DISCOVER) Icons.Rounded.Explore else Icons.Outlined.Explore, contentDescription = strings.navDiscover) },
                     label = { Text(strings.navDiscover, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     modifier = Modifier.testTag("customer_tab_discover")
+                )
+                NavigationBarItem(
+                    selected = currentTab == CustomerTab.SAVED,
+                    onClick = { currentTab = CustomerTab.SAVED },
+                    icon = { Icon(if (currentTab == CustomerTab.SAVED) Icons.Rounded.Favorite else Icons.Outlined.FavoriteBorder, contentDescription = "Saved") },
+                    label = { Text(if (isBn) "সংরক্ষিত" else "Saved", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    modifier = Modifier.testTag("customer_tab_tokens")
                 )
                 NavigationBarItem(
                     selected = currentTab == CustomerTab.ALERTS,
@@ -308,7 +312,6 @@ fun CustomerWorkspace(
                             ?: firebaseUser.displayName ?: "Customer",
                         businessesState = businessesState,
                         cachedBusinesses = cachedBusinesses,
-                        bookingsState = bookingsState,
                         favoriteIds = favoriteIds,
                         customerLocation = customerLocation,
                         isLocating = isLocating,
@@ -318,23 +321,28 @@ fun CustomerWorkspace(
                         onRequestLocation = requestOrRefreshLocation,
                         onOpenBusiness = { selectedBusiness = it },
                         onToggleFavorite = { biz -> sessionViewModel.toggleFavorite(biz, favoriteIds.contains(biz.id)) },
-                        onGoDiscover = { currentTab = CustomerTab.DISCOVER },
+                        onGoDiscover = { cat ->
+                            preselectedCategory = cat
+                            currentTab = CustomerTab.DISCOVER
+                        },
                         onRegisterBusiness = { onSwitchWorkspace(AppRole.BUSINESS_OWNER) }
                     )
-                    CustomerTab.TOKENS -> CustomerTokensTab(
-                        bookingsState = bookingsState,
-                        slotBookingsState = slotBookingsState,
-                        cachedBookings = cachedBookings,
-                        knownBusinesses = (businessesState as? UiState.Success)?.data.orEmpty(),
+                    CustomerTab.SAVED -> CustomerSavedTab(
+                        businessesState = businessesState,
+                        cachedBusinesses = cachedBusinesses,
+                        favoriteIds = favoriteIds,
+                        customerLocation = customerLocation,
                         language = preferences.language,
                         isOnline = isOnline,
-                        sessionViewModel = sessionViewModel,
+                        onOpenBusiness = { selectedBusiness = it },
+                        onToggleFavorite = { biz -> sessionViewModel.toggleFavorite(biz, favoriteIds.contains(biz.id)) },
                         onDiscoverClick = { currentTab = CustomerTab.DISCOVER }
                     )
                     CustomerTab.DISCOVER -> CustomerDiscoverTab(
                         businessesState = businessesState,
                         cachedBusinesses = cachedBusinesses,
                         favoriteIds = favoriteIds,
+                        initialCategory = preselectedCategory,
                         customerLocation = customerLocation,
                         isLocating = isLocating,
                         isOnline = isOnline,
@@ -373,7 +381,6 @@ private fun CustomerHomeTab(
     displayName: String,
     businessesState: UiState<List<Business>>,
     cachedBusinesses: List<Business>,
-    bookingsState: UiState<List<Booking>>,
     favoriteIds: Set<String>,
     customerLocation: GeoPointData?,
     isLocating: Boolean,
@@ -383,16 +390,11 @@ private fun CustomerHomeTab(
     onRequestLocation: () -> Unit,
     onOpenBusiness: (Business) -> Unit,
     onToggleFavorite: (Business) -> Unit,
-    onGoDiscover: () -> Unit,
+    onGoDiscover: (BusinessCategory?) -> Unit,
     onRegisterBusiness: () -> Unit
 ) {
     val strings = LocalAppStrings.current
     val isBengali = language == AppLanguage.BENGALI
-    val activeBookings = (bookingsState as? UiState.Success)?.data.orEmpty().filter {
-        val status = it.statusEnum()
-        status == TokenStatus.WAITING || status == TokenStatus.CALLED ||
-            status == TokenStatus.CHECKED_IN || status == TokenStatus.SERVING
-    }
 
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
@@ -406,19 +408,26 @@ private fun CustomerHomeTab(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StatusPill(label = strings.freeTokenGuarantee, tone = StatusTone.OPEN)
+                    StatusPill(
+                        label = if (isBengali) "লাইভ স্ট্যাটাস ও সম্পূর্ণ বিবরণ" else "Live Open Status & Full Details",
+                        tone = StatusTone.OPEN
+                    )
                     Text(
-                        text = "Welcome, $displayName",
+                        text = if (isBengali) "স্বাগতম, $displayName" else "Welcome, $displayName",
                         style = MaterialTheme.typography.headlineSmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
                     Text(
-                        text = "Every normal QueueLess customer token is 100% free. Browse verified clinics, banks, hospitals, and service centres below.",
+                        text = if (isBengali) {
+                            "আপনার কাছের কোন দোকান বা সেবা এখন খোলা আছে, কী কী সেবা দিচ্ছে এবং কারা দায়িত্বে আছেন — সব দেখে সরাসরি চলে যান।"
+                        } else {
+                            "Check which nearby shops and services are open right now, view all services offered and available team members, and head straight there."
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 4.dp)) {
-                        Button(onClick = onGoDiscover, modifier = Modifier.testTag("home_discover_button")) {
+                        Button(onClick = { onGoDiscover(null) }, modifier = Modifier.testTag("home_discover_button")) {
                             Text(strings.navDiscover)
                         }
                         OutlinedButton(onClick = onRegisterBusiness, modifier = Modifier.testTag("home_register_business_button")) {
@@ -461,7 +470,7 @@ private fun CustomerHomeTab(
                                     text = if (isBengali) {
                                         "আপনার লোকেশন চালু করলে সবচেয়ে কাছের দোকান ও সেবা কেন্দ্র আগে দেখাবে।"
                                     } else {
-                                        "Allow GPS to sort verified service centres closest to you."
+                                        "Allow GPS to sort verified shops & services closest to you."
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -485,23 +494,18 @@ private fun CustomerHomeTab(
             }
         }
 
-        if (activeBookings.isNotEmpty()) {
-            item {
-                Text("Active Queue Tokens", style = MaterialTheme.typography.titleMedium)
-            }
-            items(activeBookings, key = { it.id }) { booking ->
-                BookingSummaryCard(booking = booking)
-            }
-        }
-
         item {
-            Text("Institution Categories", style = MaterialTheme.typography.titleMedium)
+            Text(
+                if (isBengali) "সেবার ধরন বেছে নিন" else "Browse by Category",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
             Spacer(modifier = Modifier.height(8.dp))
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(BusinessCategory.entries) { cat ->
                     FilterChip(
                         selected = false,
-                        onClick = onGoDiscover,
+                        onClick = { onGoDiscover(cat) },
                         label = { Text(if (isBengali) cat.bengaliName else cat.displayName) }
                     )
                 }
@@ -520,11 +524,12 @@ private fun CustomerHomeTab(
                 ) {
                     Text(
                         text = if (customerLocation != null) {
-                            if (isBengali) "আপনার কাছের সেবা কেন্দ্র" else "Nearest to You"
+                            if (isBengali) "আপনার সবচেয়ে কাছের সেবা" else "Nearest to You"
                         } else {
-                            "Verified Institutions"
+                            if (isBengali) "যাচাইকৃত দোকান ও সেবা" else "Verified Shops & Services"
                         },
-                        style = MaterialTheme.typography.titleMedium
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
                     )
                     if (customerLocation != null) {
                         IconButton(
@@ -544,7 +549,7 @@ private fun CustomerHomeTab(
                         }
                     }
                 }
-                TextButton(onClick = onGoDiscover) { Text("View all") }
+                TextButton(onClick = { onGoDiscover(null) }) { Text(if (isBengali) "সব দেখুন" else "View all") }
             }
         }
 
@@ -554,7 +559,7 @@ private fun CustomerHomeTab(
         }
 
         when (resolvedBusinesses) {
-            is UiState.Loading -> item { LoadingStateView("Loading verified institutions...") }
+            is UiState.Loading -> item { LoadingStateView("Loading nearby services...") }
             is UiState.Error -> item {
                 ErrorStateCard(
                     message = resolvedBusinesses.message,
@@ -573,16 +578,12 @@ private fun CustomerHomeTab(
                         )
                     }
                 } else {
-                    val sortedBusinesses = if (customerLocation != null) {
-                        resolvedBusinesses.data.sortedWith(
-                            compareBy<Business> {
-                                LocationHelper.distanceToBusinessKm(customerLocation, it) ?: Double.MAX_VALUE
-                            }.thenBy { it.name.lowercase() }
-                        )
-                    } else {
-                        resolvedBusinesses.data
-                    }
-                    items(sortedBusinesses.take(8), key = { it.id }) { biz ->
+                    val sortedBusinesses = resolvedBusinesses.data.sortedWith(
+                        compareByDescending<Business> { BusinessCategoryBlueprints.evaluateOpenStatus(it).isOpenNow }
+                            .thenBy { LocationHelper.distanceToBusinessKm(customerLocation, it) ?: Double.MAX_VALUE }
+                            .thenBy { it.name.lowercase() }
+                    )
+                    items(sortedBusinesses.take(10), key = { it.id }) { biz ->
                         BusinessDiscoveryCard(
                             business = biz,
                             distanceKm = LocationHelper.distanceToBusinessKm(customerLocation, biz),
@@ -599,152 +600,56 @@ private fun CustomerHomeTab(
 }
 
 @Composable
-private fun CustomerTokensTab(
-    bookingsState: UiState<List<Booking>>,
-    slotBookingsState: UiState<List<SlotBooking>>,
-    cachedBookings: List<Booking>,
-    knownBusinesses: List<Business>,
+private fun CustomerSavedTab(
+    businessesState: UiState<List<Business>>,
+    cachedBusinesses: List<Business>,
+    favoriteIds: Set<String>,
+    customerLocation: GeoPointData?,
     language: AppLanguage,
     isOnline: Boolean,
-    sessionViewModel: SessionViewModel,
+    onOpenBusiness: (Business) -> Unit,
+    onToggleFavorite: (Business) -> Unit,
     onDiscoverClick: () -> Unit
 ) {
-    val strings = LocalAppStrings.current
     val isBn = language == AppLanguage.BENGALI
-    val resolvedTokens = if (!isOnline && cachedBookings.isNotEmpty()) UiState.Success(cachedBookings) else bookingsState
-    val slotBookings = (slotBookingsState as? UiState.Success)?.data.orEmpty()
-    val queueTokens = (resolvedTokens as? UiState.Success)?.data.orEmpty()
-
-    var rescheduleTarget by remember { mutableStateOf<SlotBooking?>(null) }
-    var cancelTarget by remember { mutableStateOf<SlotBooking?>(null) }
+    val allBusinesses = when {
+        !isOnline && cachedBusinesses.isNotEmpty() -> cachedBusinesses
+        businessesState is UiState.Success -> businessesState.data
+        else -> emptyList()
+    }
+    val savedBusinesses = remember(allBusinesses, favoriteIds) {
+        allBusinesses.filter { favoriteIds.contains(it.id) }
+    }
 
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize().testTag("customer_tokens_screen")
     ) {
-        if (slotBookingsState is UiState.Loading && resolvedTokens is UiState.Loading) {
-            item { LoadingStateView("Loading your bookings & tokens...") }
-        } else if (slotBookings.isEmpty() && queueTokens.isEmpty()) {
+        if (businessesState is UiState.Loading && cachedBusinesses.isEmpty()) {
+            item { LoadingStateView("Loading saved shops...") }
+        } else if (savedBusinesses.isEmpty()) {
             item {
                 EmptyStateCard(
-                    icon = Icons.Rounded.ConfirmationNumber,
-                    title = if (isBn) "কোনো বুকিং বা টোকেন নেই" else strings.noTokensYetTitle,
-                    body = if (isBn) "যেকোনো যাচাইকৃত ব্যবসা বেছে নিয়ে অ্যাপয়েন্টমেন্ট, রুম, টেবিল বা অর্ডার বুক করুন।" else strings.noTokensYetBody,
-                    actionLabel = strings.navDiscover,
+                    icon = Icons.Rounded.Favorite,
+                    title = if (isBn) "কোনো সংরক্ষিত দোকান নেই" else "No saved shops yet",
+                    body = if (isBn) "পছন্দের দোকান বা সেবা হার্ট আইকনে ট্যাপ করে সেভ করে রাখুন যাতে পরে দ্রুত দেখতে পারেন।" else "Tap the heart icon on any shop or service to bookmark it here for quick access.",
+                    actionLabel = if (isBn) "কাছের সেবা খুঁজুন" else "Explore Nearby",
                     onAction = onDiscoverClick
                 )
             }
         } else {
-            if (slotBookings.isNotEmpty()) {
-                item {
-                    Text(
-                        if (isBn) "আমার বুকিং ও অর্ডারসমূহ (${slotBookings.size})" else "My Bookings & Orders (${slotBookings.size})",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                items(slotBookings, key = { "slot_${it.id}" }) { booking ->
-                    val st = booking.statusEnum()
-                    val tone = when (st) {
-                        SlotBookingStatus.PENDING -> StatusTone.PAUSED
-                        SlotBookingStatus.CONFIRMED, SlotBookingStatus.CHECKED_IN, SlotBookingStatus.IN_PROGRESS -> StatusTone.OPEN
-                        SlotBookingStatus.COMPLETED -> StatusTone.NEUTRAL
-                        SlotBookingStatus.CANCELLED -> StatusTone.CLOSED
-                    }
-                    Card(
-                        shape = MaterialTheme.shapes.large,
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text(booking.businessName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                                StatusPill(if (isBn) st.bengaliLabel else st.label, tone)
-                            }
-                            Text(
-                                "${booking.serviceName} • ${if (isBn) booking.bookingTypeEnum().bengaliLabel else booking.bookingTypeEnum().label}",
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            Text(
-                                "${booking.dateKey}${booking.checkOutDateKey?.let { " → $it" } ?: ""} • " +
-                                    "${SlotAvailabilityEngine.formatMinutes(booking.startMinute.toInt())} - ${SlotAvailabilityEngine.formatMinutes(booking.endMinute.toInt())} • Qty ${booking.quantity}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            if (!booking.staffName.isNullOrBlank()) {
-                                Text("Assigned: ${booking.staffName}", style = MaterialTheme.typography.bodySmall)
-                            }
-                            if (booking.totalPrice > 0.0) {
-                                Text("Total: ${String.format("%.0f", booking.totalPrice)} (${booking.paymentStatusEnum().label})", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                            }
-                            if (booking.canCustomerModify()) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
-                                    OutlinedButton(
-                                        onClick = { rescheduleTarget = booking },
-                                        enabled = isOnline,
-                                        modifier = Modifier.testTag("reschedule_booking_${booking.id}")
-                                    ) { Text(if (isBn) "সময় পরিবর্তন" else "Reschedule") }
-                                    TextButton(
-                                        onClick = { cancelTarget = booking },
-                                        enabled = isOnline,
-                                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                                        modifier = Modifier.testTag("cancel_booking_${booking.id}")
-                                    ) { Text(if (isBn) "বাতিল করুন" else "Cancel") }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (queueTokens.isNotEmpty()) {
-                item {
-                    Text(
-                        if (isBn) "লাইভ কিউ টোকেন" else "Queue Tokens",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = strings.approximateWaitDisclaimer,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                items(queueTokens, key = { "tok_${it.id}" }) { booking ->
-                    BookingSummaryCard(booking = booking)
-                }
+            items(savedBusinesses, key = { it.id }) { biz ->
+                BusinessDiscoveryCard(
+                    business = biz,
+                    distanceKm = LocationHelper.distanceToBusinessKm(customerLocation, biz),
+                    isFavorite = true,
+                    language = language,
+                    onClick = { onOpenBusiness(biz) },
+                    onToggleFavorite = { onToggleFavorite(biz) }
+                )
             }
         }
-    }
-
-    rescheduleTarget?.let { target ->
-        RescheduleBookingDialog(
-            booking = target,
-            business = knownBusinesses.firstOrNull { it.id == target.businessId },
-            isOnline = isOnline,
-            sessionViewModel = sessionViewModel,
-            onDismiss = { rescheduleTarget = null }
-        )
-    }
-
-    cancelTarget?.let { target ->
-        AlertDialog(
-            onDismissRequest = { cancelTarget = null },
-            title = { Text("Cancel Booking?") },
-            text = { Text("Cancel your booking for ${target.serviceName} at ${target.businessName} on ${target.dateKey}?") },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        sessionViewModel.cancelSlotBooking(target)
-                        cancelTarget = null
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                ) { Text("Cancel Booking") }
-            },
-            dismissButton = { TextButton(onClick = { cancelTarget = null }) { Text("Keep") } }
-        )
     }
 }
 
@@ -753,6 +658,7 @@ private fun CustomerDiscoverTab(
     businessesState: UiState<List<Business>>,
     cachedBusinesses: List<Business>,
     favoriteIds: Set<String>,
+    initialCategory: BusinessCategory?,
     customerLocation: GeoPointData?,
     isLocating: Boolean,
     isOnline: Boolean,
@@ -764,8 +670,9 @@ private fun CustomerDiscoverTab(
     val strings = LocalAppStrings.current
     val isBengali = language == AppLanguage.BENGALI
     var query by remember { mutableStateOf("") }
-    var selectedCategory by remember { mutableStateOf<BusinessCategory?>(null) }
+    var selectedCategory by remember(initialCategory) { mutableStateOf(initialCategory) }
     var sortByNearest by remember { mutableStateOf(true) }
+    var onlyOpenNow by remember { mutableStateOf(false) }
 
     val resolved = if (!isOnline && cachedBusinesses.isNotEmpty()) UiState.Success(cachedBusinesses) else businessesState
 
@@ -778,7 +685,7 @@ private fun CustomerDiscoverTab(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text(strings.searchPlaceholder) },
+                placeholder = { Text(if (isBengali) "দোকান, সেবা, এলাকা বা ক্যাটাগরি খুঁজুন..." else strings.searchPlaceholder) },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                 singleLine = true,
                 shape = MaterialTheme.shapes.medium,
@@ -786,34 +693,48 @@ private fun CustomerDiscoverTab(
             )
         }
         item {
-            Row(
+            LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                FilterChip(
-                    selected = sortByNearest,
-                    onClick = {
-                        sortByNearest = true
-                        if (customerLocation == null) onRequestLocation()
-                    },
-                    leadingIcon = {
-                        Icon(Icons.Rounded.NearMe, contentDescription = null, modifier = Modifier.size(16.dp))
-                    },
-                    label = { Text(if (isBengali) "সবচেয়ে কাছে" else "Nearest") },
-                    modifier = Modifier.testTag("discover_sort_nearest")
-                )
-                FilterChip(
-                    selected = !sortByNearest,
-                    onClick = { sortByNearest = false },
-                    label = { Text("A-Z") },
-                    modifier = Modifier.testTag("discover_sort_az")
-                )
+                item {
+                    FilterChip(
+                        selected = sortByNearest,
+                        onClick = {
+                            sortByNearest = true
+                            if (customerLocation == null) onRequestLocation()
+                        },
+                        leadingIcon = {
+                            Icon(Icons.Rounded.NearMe, contentDescription = null, modifier = Modifier.size(16.dp))
+                        },
+                        label = { Text(if (isBengali) "সবচেয়ে কাছে" else "Nearest") },
+                        modifier = Modifier.testTag("discover_sort_nearest")
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = onlyOpenNow,
+                        onClick = { onlyOpenNow = !onlyOpenNow },
+                        label = { Text(if (isBengali) "এখন খোলা" else "Open Now") },
+                        modifier = Modifier.testTag("discover_filter_open_now")
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = !sortByNearest,
+                        onClick = { sortByNearest = false },
+                        label = { Text("A-Z") },
+                        modifier = Modifier.testTag("discover_sort_az")
+                    )
+                }
                 if (sortByNearest && customerLocation == null) {
-                    TextButton(onClick = onRequestLocation, enabled = !isLocating) {
-                        Text(
-                            if (isLocating) "Locating..."
-                            else if (isBengali) "GPS চালু করুন" else "Enable GPS"
-                        )
+                    item {
+                        TextButton(onClick = onRequestLocation, enabled = !isLocating) {
+                            Text(
+                                if (isLocating) "Locating..."
+                                else if (isBengali) "GPS চালু করুন" else "Enable GPS"
+                            )
+                        }
                     }
                 }
             }
@@ -824,7 +745,7 @@ private fun CustomerDiscoverTab(
                     FilterChip(
                         selected = selectedCategory == null,
                         onClick = { selectedCategory = null },
-                        label = { Text("All") }
+                        label = { Text(if (isBengali) "সব" else "All") }
                     )
                 }
                 items(BusinessCategory.entries) { cat ->
@@ -845,19 +766,24 @@ private fun CustomerDiscoverTab(
             is UiState.Success -> {
                 val filtered = resolved.data.filter { biz ->
                     val matchesCategory = selectedCategory == null || biz.categoryEnum() == selectedCategory
+                    val matchesOpen = !onlyOpenNow || BusinessCategoryBlueprints.evaluateOpenStatus(biz).isOpenNow
                     val q = query.trim().lowercase()
                     val matchesQuery = q.isEmpty() ||
                         biz.name.lowercase().contains(q) ||
                         biz.city.lowercase().contains(q) ||
                         biz.address.lowercase().contains(q) ||
-                        biz.categoryEnum().displayName.lowercase().contains(q)
-                    matchesCategory && matchesQuery
+                        biz.description.orEmpty().lowercase().contains(q) ||
+                        biz.customFeatures.orEmpty().any { it.lowercase().contains(q) } ||
+                        biz.categoryEnum().displayName.lowercase().contains(q) ||
+                        biz.categoryEnum().bengaliName.lowercase().contains(q)
+                    matchesCategory && matchesOpen && matchesQuery
                 }
                 val ordered = if (sortByNearest && customerLocation != null) {
                     filtered.sortedWith(
                         compareBy<Business> {
                             LocationHelper.distanceToBusinessKm(customerLocation, it) ?: Double.MAX_VALUE
-                        }.thenBy { it.name.lowercase() }
+                        }.thenByDescending { BusinessCategoryBlueprints.evaluateOpenStatus(it).isOpenNow }
+                            .thenBy { it.name.lowercase() }
                     )
                 } else {
                     filtered.sortedBy { it.name.lowercase() }
@@ -866,8 +792,8 @@ private fun CustomerDiscoverTab(
                     item {
                         EmptyStateCard(
                             icon = Icons.Rounded.Explore,
-                            title = if (query.isBlank() && selectedCategory == null) strings.noBusinessesYetTitle else "No matching businesses",
-                            body = if (query.isBlank() && selectedCategory == null) strings.noBusinessesYetBody else "Try clearing your search or category filter."
+                            title = if (query.isBlank() && selectedCategory == null && !onlyOpenNow) strings.noBusinessesYetTitle else "No matching services",
+                            body = if (onlyOpenNow) "No shops in this filter are open right now. Turn off 'Open Now' to see all shops." else "Try clearing your search or category filter."
                         )
                     }
                 } else {
@@ -1217,6 +1143,19 @@ private fun BusinessDiscoveryCard(
 ) {
     val context = LocalContext.current
     val isBengali = language == AppLanguage.BENGALI
+    val openStatus = remember(business.id, business.temporarilyClosed, business.workingDays, business.openTime, business.closeTime, business.holidays) {
+        BusinessCategoryBlueprints.evaluateOpenStatus(business)
+    }
+    val openTone = when (openStatus.state) {
+        BusinessOpenState.OPEN_NOW -> StatusTone.OPEN
+        BusinessOpenState.HOLIDAY_TODAY, BusinessOpenState.TEMPORARILY_CLOSED -> StatusTone.CLOSED
+        BusinessOpenState.CLOSED_NOW -> StatusTone.PAUSED
+    }
+
+    val coverPhoto = remember(business.id, business.coverImageBase64, business.galleryImagesBase64) {
+        business.allPhotosBase64().firstOrNull()
+    }
+
     Card(
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -1226,7 +1165,50 @@ private fun BusinessDiscoveryCard(
             .clickable(onClick = onClick)
             .testTag("business_card_${business.id}")
     ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            if (!coverPhoto.isNullOrBlank()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(152.dp)
+                ) {
+                    FirestoreBase64Image(
+                        base64 = coverPhoto,
+                        contentDescription = business.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    val totalPhotos = business.allPhotosBase64().size
+                    if (totalPhotos > 1) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color.Black.copy(alpha = 0.62f),
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.PhotoLibrary,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    "$totalPhotos",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1252,7 +1234,7 @@ private fun BusinessDiscoveryCard(
                     )
                 }
             }
-            Text(business.name, style = MaterialTheme.typography.titleMedium)
+            Text(business.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 StatusPill(
                     label = if (isBengali) business.categoryEnum().bengaliName
@@ -1260,16 +1242,8 @@ private fun BusinessDiscoveryCard(
                     tone = StatusTone.INFO
                 )
                 StatusPill(
-                    label = when {
-                        business.isTemporarilyClosedNow() -> if (isBengali) "সাময়িকভাবে বন্ধ" else "Temporarily Closed"
-                        business.acceptingTokens -> if (isBengali) "খোলা আছে" else "Open"
-                        else -> if (isBengali) "বিরতি" else "Paused"
-                    },
-                    tone = when {
-                        business.isTemporarilyClosedNow() -> StatusTone.CLOSED
-                        business.acceptingTokens -> StatusTone.OPEN
-                        else -> StatusTone.PAUSED
-                    }
+                    label = if (isBengali) openStatus.labelBn else openStatus.labelEn,
+                    tone = openTone
                 )
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1288,7 +1262,7 @@ private fun BusinessDiscoveryCard(
                 ) {
                     Icon(Icons.Rounded.Schedule, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
-                        business.openingHoursSummary,
+                        if (isBengali) openStatus.detailBn else openStatus.detailEn,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -1305,37 +1279,6 @@ private fun BusinessDiscoveryCard(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun BookingSummaryCard(booking: Booking) {
-    val tone = when (booking.statusEnum()) {
-        TokenStatus.WAITING, TokenStatus.CHECKED_IN -> StatusTone.INFO
-        TokenStatus.CALLED, TokenStatus.SERVING -> StatusTone.OPEN
-        TokenStatus.SKIPPED, TokenStatus.TRANSFERRED -> StatusTone.PAUSED
-        TokenStatus.SERVED -> StatusTone.NEUTRAL
-        TokenStatus.CANCELLED, TokenStatus.NO_SHOW -> StatusTone.CLOSED
-    }
-    Card(
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                StatusPill(label = booking.status, tone = tone)
-                Text(booking.businessName, style = MaterialTheme.typography.titleMedium)
-                Text(booking.serviceName, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("Ref: ${booking.qrTokenReference} • ${booking.dateKey}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Spacer(modifier = Modifier.width(12.dp))
-            LargeTokenNumberChip(tokenDisplay = booking.displayToken, label = "TOKEN")
         }
     }
 }
@@ -1355,8 +1298,14 @@ private fun CustomerBusinessDetailScreen(
     val context = LocalContext.current
     val isBengali = language == AppLanguage.BENGALI
     val blueprint = remember(business.category) { BusinessCategoryBlueprints.forCategory(business.categoryEnum()) }
-    val hasBooking = BusinessCategoryBlueprints.hasFeature(business, BusinessFeature.BOOKING) ||
-        BusinessCategoryBlueprints.hasFeature(business, BusinessFeature.DELIVERY)
+    val openStatus = remember(business.id, business.temporarilyClosed, business.workingDays, business.openTime, business.closeTime, business.holidays) {
+        BusinessCategoryBlueprints.evaluateOpenStatus(business)
+    }
+    val openTone = when (openStatus.state) {
+        BusinessOpenState.OPEN_NOW -> StatusTone.OPEN
+        BusinessOpenState.HOLIDAY_TODAY, BusinessOpenState.TEMPORARILY_CLOSED -> StatusTone.CLOSED
+        BusinessOpenState.CLOSED_NOW -> StatusTone.PAUSED
+    }
     val hasReviews = BusinessCategoryBlueprints.hasFeature(business, BusinessFeature.REVIEWS)
     val currency = business.effectiveCurrencySymbol()
 
@@ -1366,11 +1315,18 @@ private fun CustomerBusinessDetailScreen(
     val services by remember(business.id) {
         sessionViewModel.observeCustomerServices(business.id)
     }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val teamMembers by remember(business.id) {
+        sessionViewModel.observeCustomerStaffProfiles(business.id)
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
     val reviews by remember(business.id) {
         sessionViewModel.observeBusinessReviews(business.id)
     }.collectAsStateWithLifecycle(initialValue = emptyList())
 
-    var bookingService by remember { mutableStateOf<ServiceItem?>(null) }
+    val shopPhotos = remember(business.id, business.coverImageBase64, business.galleryImagesBase64) {
+        business.allPhotosBase64()
+    }
+    var photoViewerData by remember { mutableStateOf<Triple<List<String>, Int, Pair<String, String?>>?>(null) }
+
     var showReviewDialog by remember { mutableStateOf(false) }
     var showReportDialog by remember { mutableStateOf(false) }
     var reportReason by remember { mutableStateOf("") }
@@ -1405,6 +1361,108 @@ private fun CustomerBusinessDetailScreen(
             modifier = Modifier.fillMaxSize().padding(innerPadding)
         ) {
             item { OfflineStatusBanner(isOnline = isOnline) }
+
+            // 0. Shop Hero Photo & Gallery Strip (tap any photo for full-screen view)
+            if (shopPhotos.isNotEmpty()) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(205.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .clickable {
+                                    photoViewerData = Triple(shopPhotos, 0, business.name to business.description)
+                                }
+                                .testTag("detail_shop_cover_photo")
+                        ) {
+                            FirestoreBase64Image(
+                                base64 = shopPhotos.first(),
+                                contentDescription = business.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color.Black.copy(alpha = 0.62f),
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(Icons.Rounded.PhotoLibrary, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                                    Text(
+                                        if (isBengali) "${shopPhotos.size} টি ফটো দেখুন" else "${shopPhotos.size} Photo${if (shopPhotos.size > 1) "s" else ""}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White
+                                    )
+                                }
+                            }
+                        }
+                        if (shopPhotos.size > 1) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                itemsIndexed(shopPhotos) { idx, img ->
+                                    FirestoreBase64Image(
+                                        base64 = img,
+                                        contentDescription = "${business.name} photo ${idx + 1}",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(76.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable {
+                                                photoViewerData = Triple(shopPhotos, idx, business.name to business.description)
+                                            }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 1. Live Open / Closed Status Banner
+            item {
+                Card(
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (openStatus.isOpenNow) {
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                        } else {
+                            MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
+                        }
+                    ),
+                    modifier = Modifier.fillMaxWidth().testTag("detail_open_status_banner")
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = if (isBengali) openStatus.labelBn else openStatus.labelEn,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = if (isBengali) openStatus.detailBn else openStatus.detailEn,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        StatusPill(
+                            label = if (openStatus.isOpenNow) (if (isBengali) "খোলা" else "LIVE OPEN")
+                            else (if (isBengali) "বন্ধ" else "CLOSED"),
+                            tone = openTone
+                        )
+                    }
+                }
+            }
+
+            // 2. Complete Shop Details + 1-Tap Call & Directions
             item {
                 Card(
                     shape = MaterialTheme.shapes.large,
@@ -1421,9 +1479,6 @@ private fun CustomerBusinessDetailScreen(
                                 label = if (isBengali) business.categoryEnum().bengaliName else business.categoryEnum().displayName,
                                 tone = StatusTone.INFO
                             )
-                            if (business.isTemporarilyClosedNow()) {
-                                StatusPill(if (isBengali) "সাময়িকভাবে বন্ধ" else "Temporarily Closed", StatusTone.CLOSED)
-                            }
                             if (distanceKm != null) {
                                 StatusPill(
                                     label = LocationHelper.formatDistance(distanceKm, isBengali),
@@ -1435,16 +1490,37 @@ private fun CustomerBusinessDetailScreen(
                         if (!business.description.isNullOrBlank()) {
                             Text(business.description, style = MaterialTheme.typography.bodyMedium)
                         }
-                        Text("Address: ${business.address}, ${business.city}", style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            "Hours: ${business.effectiveWorkingDays().joinToString(", ")} • ${business.effectiveOpenTime()} - ${business.effectiveCloseTime()}",
+                            if (isBengali) "ঠিকানা: ${business.address}, ${business.city}" else "Address: ${business.address}, ${business.city}",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        val openStr = SlotAvailabilityEngine.formatMinutes(SlotAvailabilityEngine.parseTimeToMinutes(business.effectiveOpenTime(), 540))
+                        val closeStr = SlotAvailabilityEngine.formatMinutes(SlotAvailabilityEngine.parseTimeToMinutes(business.effectiveCloseTime(), 1200))
+                        Text(
+                            if (isBengali) "খোলা থাকার সময়: ${business.effectiveWorkingDays().joinToString(", ")} • $openStr - $closeStr"
+                            else "Hours: ${business.effectiveWorkingDays().joinToString(", ")} • $openStr - $closeStr",
                             style = MaterialTheme.typography.bodyMedium
                         )
                         if (!business.contactPhone.isNullOrBlank()) {
-                            Text("Phone: ${business.contactPhone}", style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                if (isBengali) "যোগাযোগ: ${business.contactPhone}" else "Phone: ${business.contactPhone}",
+                                style = MaterialTheme.typography.bodySmall
+                            )
                         }
                         if (!business.paymentInstructions.isNullOrBlank()) {
-                            Text("Payment: ${business.paymentInstructions}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                            Text(
+                                if (isBengali) "পেমেন্ট মাধ্যম: ${business.paymentInstructions}" else "Accepted Payment: ${business.paymentInstructions}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        if (!business.holidays.isNullOrEmpty()) {
+                            Text(
+                                if (isBengali) "ছুটির দিন: ${business.holidays.take(5).joinToString(", ")}"
+                                else "Scheduled Holidays: ${business.holidays.take(5).joinToString(", ")}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                         if (!business.customFeatures.isNullOrEmpty()) {
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1455,25 +1531,40 @@ private fun CustomerBusinessDetailScreen(
                         }
 
                         Spacer(modifier = Modifier.height(4.dp))
-                        Button(
-                            onClick = { LocationHelper.openGoogleMapsDirections(context, business) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("get_directions_button")
-                        ) {
-                            Icon(Icons.Rounded.Directions, contentDescription = null, modifier = Modifier.size(20.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                if (isBengali) "Google Maps-এ দিকনির্দেশনা দেখুন"
-                                else "Get Directions in Google Maps"
-                            )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            Button(
+                                onClick = { LocationHelper.openGoogleMapsDirections(context, business) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("get_directions_button")
+                            ) {
+                                Icon(Icons.Rounded.Directions, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(if (isBengali) "দিকনির্দেশনা" else "Directions", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            if (!business.contactPhone.isNullOrBlank()) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val dial = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${business.contactPhone.trim()}"))
+                                        runCatching { context.startActivity(dial) }
+                                    },
+                                    modifier = Modifier.testTag("call_business_button")
+                                ) {
+                                    Icon(Icons.Rounded.Call, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(if (isBengali) "কল করুন" else "Call")
+                                }
+                            }
                         }
                     }
                 }
             }
+
+            // 3. Complete Services / Products / Menu Offered (No booking buttons)
             item {
                 Text(
-                    if (isBengali) blueprint.catalogTitleBn else blueprint.catalogTitleEn,
+                    text = if (isBengali) "${blueprint.catalogTitleBn} (${services.size})"
+                    else "${blueprint.catalogTitleEn} (${services.size})",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -1482,66 +1573,94 @@ private fun CustomerBusinessDetailScreen(
                 item {
                     EmptyStateCard(
                         icon = Icons.Rounded.Schedule,
-                        title = "No active offerings published",
-                        body = "This business has not published items in its catalog yet."
+                        title = if (isBengali) "এখনো কোনো সেবা যুক্ত করা হয়নি" else "No services listed yet",
+                        body = if (isBengali) "এই ব্যবসাটি এখনো তাদের সেবার তালিকা প্রকাশ করেনি।" else "This shop has not published its service/product details yet."
                     )
                 }
             } else {
                 items(services, key = { it.id }) { svc ->
-                    val availableNow = svc.isCurrentlyAvailable() && !business.isTemporarilyClosedNow()
                     Card(
                         shape = MaterialTheme.shapes.medium,
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(svc.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                                StatusPill(
-                                    label = if (svc.isCurrentlyAvailable()) (if (isBengali) "উপলব্ধ" else "Available")
-                                    else (if (isBengali) "স্টক শেষ" else "Out of Stock"),
-                                    tone = if (svc.isCurrentlyAvailable()) StatusTone.OPEN else StatusTone.CLOSED
-                                )
-                            }
-                            if (!svc.description.isNullOrBlank()) {
-                                Text(svc.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                if (svc.offerPrice != null && svc.price != null && svc.offerPrice < svc.price) {
-                                    Text("$currency${svc.offerPrice}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                                    Text("$currency${svc.price}", style = MaterialTheme.typography.bodySmall, textDecoration = TextDecoration.LineThrough, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                } else if (svc.price != null && svc.price > 0.0) {
-                                    Text("$currency${svc.price}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                }
-                                Text(
-                                    buildString {
-                                        append("~${svc.estimatedDurationMinutes} min")
-                                        if (!svc.unitLabel.isNullOrBlank()) append(" • ${svc.unitLabel}")
-                                        if (svc.stockQuantity != null) append(" • Stock: ${svc.stockQuantity}")
-                                        if (!svc.assignedStaffName.isNullOrBlank()) append(" • ${svc.assignedStaffName}")
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            if (hasBooking) {
-                                Button(
-                                    onClick = { bookingService = svc },
-                                    enabled = isOnline && availableNow,
-                                    modifier = Modifier.fillMaxWidth().testTag("book_service_${svc.id}")
-                                ) {
-                                    Text(
-                                        when {
-                                            business.isTemporarilyClosedNow() -> if (isBengali) "সাময়িকভাবে বন্ধ" else "Temporarily Closed"
-                                            !svc.isCurrentlyAvailable() -> if (isBengali) "বর্তমানে অনুপলব্ধ" else "Currently Unavailable"
-                                            else -> if (isBengali) "${blueprint.defaultBookingType.bengaliLabel} করুন" else "Book ${blueprint.defaultBookingType.label}"
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            if (!svc.imageBase64.isNullOrBlank()) {
+                                FirestoreBase64Image(
+                                    base64 = svc.imageBase64,
+                                    contentDescription = svc.name,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(96.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .clickable {
+                                            photoViewerData = Triple(
+                                                listOf(svc.imageBase64),
+                                                0,
+                                                svc.name to svc.description
+                                            )
                                         }
+                                        .testTag("service_photo_${svc.id}")
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(svc.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                        if (!svc.categoryTag.isNullOrBlank()) {
+                                            Text(svc.categoryTag, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    StatusPill(
+                                        label = if (svc.isCurrentlyAvailable()) (if (isBengali) "উপলব্ধ" else "Available")
+                                        else (if (isBengali) "স্টক শেষ / বন্ধ" else "Unavailable"),
+                                        tone = if (svc.isCurrentlyAvailable()) StatusTone.OPEN else StatusTone.CLOSED
                                     )
+                                }
+                                if (!svc.description.isNullOrBlank()) {
+                                    Text(
+                                        svc.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    if (svc.offerPrice != null && svc.price != null && svc.offerPrice < svc.price) {
+                                        Text("$currency${svc.offerPrice}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                        Text("$currency${svc.price}", style = MaterialTheme.typography.bodySmall, textDecoration = TextDecoration.LineThrough, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    } else if (svc.price != null && svc.price > 0.0) {
+                                        Text("$currency${svc.price}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    }
+                                    val metaSummary = buildString {
+                                        val parts = mutableListOf<String>()
+                                        if (!svc.unitLabel.isNullOrBlank()) parts.add(svc.unitLabel)
+                                        if (svc.stockQuantity != null) parts.add(if (isBengali) "স্টক: ${svc.stockQuantity}" else "Stock: ${svc.stockQuantity}")
+                                        if (svc.capacity != null) parts.add(if (isBengali) "ধারণক্ষমতা: ${svc.capacity}" else "Capacity: ${svc.capacity}")
+                                        if (!svc.assignedStaffName.isNullOrBlank()) parts.add(svc.assignedStaffName)
+                                        append(parts.joinToString(" • "))
+                                    }
+                                    if (metaSummary.isNotBlank()) {
+                                        Text(
+                                            metaSummary,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1549,6 +1668,75 @@ private fun CustomerBusinessDetailScreen(
                 }
             }
 
+            // 4. Service Team / Members Section
+            item {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(Icons.Rounded.Groups, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Text(
+                        text = if (isBengali) "${blueprint.staffTitleBn} (${teamMembers.size})"
+                        else "${blueprint.staffTitleEn} (${teamMembers.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+            if (teamMembers.isEmpty()) {
+                item {
+                    Card(
+                        shape = MaterialTheme.shapes.medium,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = if (isBengali) "বর্তমানে কোনো কর্মী বা বিশেষজ্ঞের তালিকা যুক্ত করা হয়নি।"
+                            else "No team members listed as available right now.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(14.dp)
+                        )
+                    }
+                }
+            } else {
+                items(teamMembers, key = { it.id }) { member ->
+                    val shiftStart = SlotAvailabilityEngine.formatMinutes(SlotAvailabilityEngine.parseTimeToMinutes(member.effectiveShiftStart(), 540))
+                    val shiftEnd = SlotAvailabilityEngine.formatMinutes(SlotAvailabilityEngine.parseTimeToMinutes(member.effectiveShiftEnd(), 1140))
+                    Card(
+                        shape = MaterialTheme.shapes.medium,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(member.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                StatusPill(
+                                    label = if (isBengali) "দায়িত্বে আছেন" else "Available",
+                                    tone = StatusTone.OPEN
+                                )
+                            }
+                            Text(
+                                "${member.roleTitle}${member.specialty?.let { " • $it" } ?: ""}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                "${member.effectiveWorkingDays().joinToString(", ")} • $shiftStart - $shiftEnd",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 5. Customer Reviews
             if (hasReviews) {
                 item {
                     Row(
@@ -1560,7 +1748,7 @@ private fun CustomerBusinessDetailScreen(
                             Icon(Icons.Rounded.Star, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             val avgLabel = if (reviews.isNotEmpty()) {
                                 String.format("%.1f (%d)", reviews.map { it.rating.toDouble() }.average(), reviews.size)
-                            } else "No ratings yet"
+                            } else if (isBengali) "এখনো রেটিং নেই" else "No ratings yet"
                             Text(
                                 if (isBengali) "গ্রাহক রিভিউ • $avgLabel" else "Reviews • $avgLabel",
                                 style = MaterialTheme.typography.titleMedium,
@@ -1595,14 +1783,13 @@ private fun CustomerBusinessDetailScreen(
         }
     }
 
-    bookingService?.let { svc ->
-        CustomerBookingDialog(
-            business = business,
-            service = svc,
-            language = language,
-            isOnline = isOnline,
-            sessionViewModel = sessionViewModel,
-            onDismiss = { bookingService = null }
+    photoViewerData?.let { (photos, idx, titleAndCaption) ->
+        FullScreenPhotoViewerDialog(
+            photosBase64 = photos,
+            initialIndex = idx,
+            title = titleAndCaption.first,
+            caption = titleAndCaption.second,
+            onDismiss = { photoViewerData = null }
         )
     }
 

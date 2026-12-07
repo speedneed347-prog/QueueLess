@@ -57,20 +57,123 @@ data class CategoryBlueprint(
     val examplePlaceholderEn: String
 )
 
+enum class BusinessOpenState {
+    OPEN_NOW,
+    CLOSED_NOW,
+    HOLIDAY_TODAY,
+    TEMPORARILY_CLOSED
+}
+
+data class BusinessOpenStatus(
+    val state: BusinessOpenState,
+    val labelEn: String,
+    val labelBn: String,
+    val detailEn: String,
+    val detailBn: String
+) {
+    val isOpenNow: Boolean get() = state == BusinessOpenState.OPEN_NOW
+}
+
 object BusinessCategoryBlueprints {
 
     val allWeekDays: List<String> = listOf("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
+
+    /**
+     * Evaluates whether a shop/service is open RIGHT NOW based on:
+     * 1) Owner's 1-tap Temporarily Closed toggle
+     * 2) Today's date in configured holidays
+     * 3) Configured working days (MON..SUN)
+     * 4) Current time between opening and closing hours
+     */
+    fun evaluateOpenStatus(
+        business: Business,
+        nowCalendar: Calendar = Calendar.getInstance()
+    ): BusinessOpenStatus {
+        val openFormatted = SlotAvailabilityEngine.formatMinutes(
+            SlotAvailabilityEngine.parseTimeToMinutes(business.effectiveOpenTime(), 540)
+        )
+        val closeFormatted = SlotAvailabilityEngine.formatMinutes(
+            SlotAvailabilityEngine.parseTimeToMinutes(business.effectiveCloseTime(), 1200)
+        )
+
+        if (business.isTemporarilyClosedNow()) {
+            return BusinessOpenStatus(
+                state = BusinessOpenState.TEMPORARILY_CLOSED,
+                labelEn = "Temporarily Closed",
+                labelBn = "সাময়িকভাবে বন্ধ",
+                detailEn = "Owner has temporarily paused service",
+                detailBn = "মালিক সাময়িকভাবে সেবা বন্ধ রেখেছেন"
+            )
+        }
+
+        val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(nowCalendar.time)
+        if (business.isHoliday(todayKey)) {
+            return BusinessOpenStatus(
+                state = BusinessOpenState.HOLIDAY_TODAY,
+                labelEn = "Holiday Today",
+                labelBn = "আজ ছুটি",
+                detailEn = "Closed for holiday today",
+                detailBn = "আজ ছুটির দিন হিসেবে বন্ধ আছে"
+            )
+        }
+
+        val dayCode = when (nowCalendar.get(Calendar.DAY_OF_WEEK)) {
+            Calendar.MONDAY -> "MON"
+            Calendar.TUESDAY -> "TUE"
+            Calendar.WEDNESDAY -> "WED"
+            Calendar.THURSDAY -> "THU"
+            Calendar.FRIDAY -> "FRI"
+            Calendar.SATURDAY -> "SAT"
+            Calendar.SUNDAY -> "SUN"
+            else -> "MON"
+        }
+        if (!business.effectiveWorkingDays().contains(dayCode)) {
+            return BusinessOpenStatus(
+                state = BusinessOpenState.CLOSED_NOW,
+                labelEn = "Closed Today",
+                labelBn = "আজ বন্ধ",
+                detailEn = "Open on ${business.effectiveWorkingDays().joinToString(", ")}",
+                detailBn = "খোলা থাকে: ${business.effectiveWorkingDays().joinToString(", ")}"
+            )
+        }
+
+        val nowMinutes = nowCalendar.get(Calendar.HOUR_OF_DAY) * 60 + nowCalendar.get(Calendar.MINUTE)
+        val openMinutes = SlotAvailabilityEngine.parseTimeToMinutes(business.effectiveOpenTime(), 540)
+        val closeMinutes = SlotAvailabilityEngine.parseTimeToMinutes(business.effectiveCloseTime(), 1200)
+
+        val isWithinHours = if (closeMinutes > openMinutes) {
+            nowMinutes in openMinutes until closeMinutes
+        } else {
+            // Supports overnight businesses (e.g. 18:00 - 02:00)
+            nowMinutes >= openMinutes || nowMinutes < closeMinutes
+        }
+
+        return if (isWithinHours) {
+            BusinessOpenStatus(
+                state = BusinessOpenState.OPEN_NOW,
+                labelEn = "Open Now",
+                labelBn = "এখন খোলা আছে",
+                detailEn = "Open until $closeFormatted",
+                detailBn = "$closeFormatted পর্যন্ত খোলা থাকবে"
+            )
+        } else {
+            BusinessOpenStatus(
+                state = BusinessOpenState.CLOSED_NOW,
+                labelEn = "Closed Now",
+                labelBn = "এখন বন্ধ",
+                detailEn = "Hours: $openFormatted - $closeFormatted",
+                detailBn = "সময়: $openFormatted - $closeFormatted"
+            )
+        }
+    }
 
     fun forCategory(category: BusinessCategory): CategoryBlueprint = when (category) {
         BusinessCategory.SALON -> CategoryBlueprint(
             category = category,
             recommendedFeatures = setOf(
                 BusinessFeature.CATALOG,
-                BusinessFeature.BOOKING,
-                BusinessFeature.QUEUE,
                 BusinessFeature.STAFF,
                 BusinessFeature.PAYMENTS,
-                BusinessFeature.NOTIFICATIONS,
                 BusinessFeature.REVIEWS
             ),
             defaultBookingType = SlotBookingType.APPOINTMENT,
@@ -79,18 +182,18 @@ object BusinessCategoryBlueprints {
             itemSingularEn = "Service",
             itemSingularBn = "সেবা",
             itemTypeCode = "SERVICE",
-            bookingTitleEn = "Appointments & Queue",
-            bookingTitleBn = "অ্যাপয়েন্টমেন্ট ও কিউ",
+            bookingTitleEn = "Services & Hours",
+            bookingTitleBn = "সেবা ও সময়",
             staffTitleEn = "Stylists & Barbers",
             staffTitleBn = "স্টাইলিস্ট ও কর্মী",
             staffRoleDefault = "Senior Stylist",
-            availabilityUnitEn = "Chair Slots",
+            availabilityUnitEn = "Chairs",
             defaultSlotDurationMinutes = 30,
             defaultCapacityPerSlot = 2,
             supportsOffers = true,
-            unitHint = "30 min",
-            setupTipEn = "Add haircut/grooming services with duration and price, then assign your stylists.",
-            setupTipBn = "চুল কাটা বা গ্রুমিং সেবার সময় ও মূল্য যোগ করুন এবং স্টাইলিস্ট যুক্ত করুন।",
+            unitHint = "per service",
+            setupTipEn = "List your haircut & grooming services with pricing and add your stylists so customers know who is available before visiting.",
+            setupTipBn = "চুল কাটা বা গ্রুমিং সেবার মূল্য যোগ করুন এবং স্টাইলিস্টদের তালিকা যুক্ত করুন যাতে গ্রাহকরা আসার আগে সব তথ্য দেখতে পারেন।",
             examplePlaceholderEn = "e.g. Haircut & Styling, Beard Trim"
         )
 
@@ -98,11 +201,9 @@ object BusinessCategoryBlueprints {
             category = category,
             recommendedFeatures = setOf(
                 BusinessFeature.CATALOG,
-                BusinessFeature.BOOKING,
-                BusinessFeature.PAYMENTS,
-                BusinessFeature.DELIVERY,
                 BusinessFeature.INVENTORY,
-                BusinessFeature.NOTIFICATIONS,
+                BusinessFeature.STAFF,
+                BusinessFeature.PAYMENTS,
                 BusinessFeature.REVIEWS
             ),
             defaultBookingType = SlotBookingType.TABLE_RESERVATION,
@@ -111,10 +212,10 @@ object BusinessCategoryBlueprints {
             itemSingularEn = "Menu Item",
             itemSingularBn = "খাবার আইটেম",
             itemTypeCode = "MENU_ITEM",
-            bookingTitleEn = "Table Reservations & Orders",
-            bookingTitleBn = "টেবিল বুকিং ও অর্ডার",
-            staffTitleEn = "Kitchen & Floor Staff",
-            staffTitleBn = "রান্নাঘর ও ওয়েটার",
+            bookingTitleEn = "Menu & Hours",
+            bookingTitleBn = "মেনু ও সময়",
+            staffTitleEn = "Chefs & Staff",
+            staffTitleBn = "শেফ ও কর্মী",
             staffRoleDefault = "Chef / Server",
             availabilityUnitEn = "Tables",
             defaultSlotDurationMinutes = 60,
@@ -124,20 +225,18 @@ object BusinessCategoryBlueprints {
             supportsDelivery = true,
             supportsCapacityPerItem = true,
             unitHint = "per plate",
-            setupTipEn = "Build your digital menu, toggle out-of-stock dishes anytime, and manage table reservations or food orders.",
-            setupTipBn = "আপনার ডিজিটাল মেনু তৈরি করুন, খাবার শেষ হলে স্টক অফ করুন এবং টেবিল বা অর্ডার পরিচালনা করুন।",
-            examplePlaceholderEn = "e.g. Chicken Biryani, Masala Dosa, Family Table (4)"
+            setupTipEn = "Share your live digital menu, prices, and mark dishes available or out-of-stock anytime.",
+            setupTipBn = "আপনার ডিজিটাল মেনু ও দাম দেখান এবং কোনো খাবার শেষ হলে এক ট্যাপে স্টক বন্ধ করুন।",
+            examplePlaceholderEn = "e.g. Chicken Biryani, Masala Dosa, Veg Thali"
         )
 
         BusinessCategory.HOTEL -> CategoryBlueprint(
             category = category,
             recommendedFeatures = setOf(
                 BusinessFeature.CATALOG,
-                BusinessFeature.BOOKING,
-                BusinessFeature.PAYMENTS,
                 BusinessFeature.INVENTORY,
                 BusinessFeature.STAFF,
-                BusinessFeature.NOTIFICATIONS,
+                BusinessFeature.PAYMENTS,
                 BusinessFeature.REVIEWS
             ),
             defaultBookingType = SlotBookingType.ROOM_BOOKING,
@@ -146,9 +245,9 @@ object BusinessCategoryBlueprints {
             itemSingularEn = "Room Type",
             itemSingularBn = "রুম",
             itemTypeCode = "ROOM",
-            bookingTitleEn = "Room Reservations & Check-In",
-            bookingTitleBn = "রুম বুকিং ও চেক-ইন",
-            staffTitleEn = "Front Desk & Hospitality",
+            bookingTitleEn = "Rooms & Details",
+            bookingTitleBn = "রুম ও তথ্য",
+            staffTitleEn = "Front Desk & Staff",
             staffTitleBn = "ফ্রন্ট ডেস্ক কর্মী",
             staffRoleDefault = "Receptionist",
             availabilityUnitEn = "Rooms",
@@ -159,8 +258,8 @@ object BusinessCategoryBlueprints {
             supportsCheckInOut = true,
             supportsCapacityPerItem = true,
             unitHint = "per night",
-            setupTipEn = "Add your room categories with nightly tariff and room count. Track guest check-ins and check-outs live.",
-            setupTipBn = "রুমের ধরন, প্রতি রাতের ভাড়া ও রুম সংখ্যা যোগ করুন এবং চেক-ইন/চেক-আউট পরিচালনা করুন।",
+            setupTipEn = "Show room categories, nightly tariff, and live room availability so guests can inspect details and call or visit.",
+            setupTipBn = "রুমের ধরন, প্রতি রাতের ভাড়া ও রুম ফাঁকা আছে কিনা তা দেখান।",
             examplePlaceholderEn = "e.g. Deluxe AC Room, Family Suite"
         )
 
@@ -168,30 +267,27 @@ object BusinessCategoryBlueprints {
             category = category,
             recommendedFeatures = setOf(
                 BusinessFeature.CATALOG,
-                BusinessFeature.BOOKING,
-                BusinessFeature.QUEUE,
                 BusinessFeature.STAFF,
                 BusinessFeature.PAYMENTS,
-                BusinessFeature.NOTIFICATIONS,
                 BusinessFeature.REVIEWS
             ),
             defaultBookingType = SlotBookingType.APPOINTMENT,
             catalogTitleEn = "Consultations & Tests",
             catalogTitleBn = "কনসালটেশন ও টেস্ট",
-            itemSingularEn = "Consultation",
-            itemSingularBn = "কনসালটেশন",
+            itemSingularEn = "Service / Test",
+            itemSingularBn = "সেবা / টেস্ট",
             itemTypeCode = "SERVICE",
-            bookingTitleEn = "Patient Appointments & Queue",
-            bookingTitleBn = "রোগীর সিরিয়াল ও কিউ",
-            staffTitleEn = "Doctors & Assistants",
-            staffTitleBn = "ডাক্তার ও সহকারী",
+            bookingTitleEn = "Services & Doctors",
+            bookingTitleBn = "সেবা ও ডাক্তার",
+            staffTitleEn = "Doctors & Specialists",
+            staffTitleBn = "ডাক্তার ও বিশেষজ্ঞ",
             staffRoleDefault = "Consulting Doctor",
-            availabilityUnitEn = "Appointment Slots",
+            availabilityUnitEn = "Chambers",
             defaultSlotDurationMinutes = 15,
             defaultCapacityPerSlot = 1,
             unitHint = "per visit",
-            setupTipEn = "Add doctor profiles, consultation fees, and appointment slots alongside live patient queue tokens.",
-            setupTipBn = "ডাক্তারের প্রোফাইল, ভিজিট ফি এবং রোগীর অ্যাপয়েন্টমেন্ট ও সিরিয়াল যুক্ত করুন।",
+            setupTipEn = "List available doctors with specialty & visiting hours, plus consultation fees and lab tests.",
+            setupTipBn = "উপস্থিত ডাক্তারদের নাম, বিশেষত্ব, বসার সময় এবং ভিজিট ফি বা টেস্টের তালিকা যুক্ত করুন।",
             examplePlaceholderEn = "e.g. General Consultation, Dental Checkup, Blood Test"
         )
 
@@ -199,10 +295,8 @@ object BusinessCategoryBlueprints {
             category = category,
             recommendedFeatures = setOf(
                 BusinessFeature.CATALOG,
-                BusinessFeature.BOOKING,
                 BusinessFeature.STAFF,
                 BusinessFeature.PAYMENTS,
-                BusinessFeature.NOTIFICATIONS,
                 BusinessFeature.REVIEWS
             ),
             defaultBookingType = SlotBookingType.REPAIR_SLOT,
@@ -211,8 +305,8 @@ object BusinessCategoryBlueprints {
             itemSingularEn = "Repair Service",
             itemSingularBn = "মেরামত সেবা",
             itemTypeCode = "REPAIR",
-            bookingTitleEn = "Repair Slots & Tracking",
-            bookingTitleBn = "রিপেয়ার স্লট ও ট্র্যাকিং",
+            bookingTitleEn = "Repairs & Mechanics",
+            bookingTitleBn = "মেরামত ও মেকানিক",
             staffTitleEn = "Mechanics & Technicians",
             staffTitleBn = "মেকানিক ও টেকনিশিয়ান",
             staffRoleDefault = "Lead Mechanic",
@@ -221,8 +315,8 @@ object BusinessCategoryBlueprints {
             defaultCapacityPerSlot = 2,
             supportsOffers = true,
             unitHint = "per job",
-            setupTipEn = "List vehicle or device repair packages, assign mechanics, and update repair status from Confirmed -> In Progress -> Completed.",
-            setupTipBn = "মেরামত প্যাকেজ ও মূল্য যোগ করুন, মেকানিক যুক্ত করুন এবং কাজের স্ট্যাটাস আপডেট করুন।",
+            setupTipEn = "Show repair services, estimated rates, and your available mechanics so customers can head straight to your workshop.",
+            setupTipBn = "মেরামত সেবা, আনুমানিক খরচ এবং উপস্থিত মেকানিকদের তথ্য দেখান।",
             examplePlaceholderEn = "e.g. Full Bike Servicing, Oil Change, AC Repair"
         )
 
@@ -230,11 +324,8 @@ object BusinessCategoryBlueprints {
             category = category,
             recommendedFeatures = setOf(
                 BusinessFeature.CATALOG,
-                BusinessFeature.BOOKING,
                 BusinessFeature.STAFF,
                 BusinessFeature.PAYMENTS,
-                BusinessFeature.INVENTORY,
-                BusinessFeature.NOTIFICATIONS,
                 BusinessFeature.REVIEWS
             ),
             defaultBookingType = SlotBookingType.CLASS_BOOKING,
@@ -243,8 +334,8 @@ object BusinessCategoryBlueprints {
             itemSingularEn = "Plan / Class",
             itemSingularBn = "প্ল্যান / ক্লাস",
             itemTypeCode = "PLAN",
-            bookingTitleEn = "Class & Batch Bookings",
-            bookingTitleBn = "ক্লাস ও ব্যাচ বুকিং",
+            bookingTitleEn = "Plans & Trainers",
+            bookingTitleBn = "প্ল্যান ও ট্রেইনার",
             staffTitleEn = "Trainers & Coaches",
             staffTitleBn = "ট্রেইনার ও কোচ",
             staffRoleDefault = "Fitness Trainer",
@@ -254,8 +345,8 @@ object BusinessCategoryBlueprints {
             supportsOffers = true,
             supportsCapacityPerItem = true,
             unitHint = "per month",
-            setupTipEn = "Add membership plans and group workout batches with seat capacity and personal trainers.",
-            setupTipBn = "মেম্বারশিপ প্ল্যান, ব্যাচ ক্যাপাসিটি এবং ফিটনেস ট্রেইনার যুক্ত করুন।",
+            setupTipEn = "Share membership fees, workout programs, and trainer profiles with shift timings.",
+            setupTipBn = "মেম্বারশিপ ফি, ব্যাচ ও ট্রেইনারদের তথ্য যুক্ত করুন।",
             examplePlaceholderEn = "e.g. Monthly Gym Pass, Morning Yoga Batch"
         )
 
@@ -263,11 +354,8 @@ object BusinessCategoryBlueprints {
             category = category,
             recommendedFeatures = setOf(
                 BusinessFeature.CATALOG,
-                BusinessFeature.BOOKING,
-                BusinessFeature.PAYMENTS,
-                BusinessFeature.DELIVERY,
                 BusinessFeature.INVENTORY,
-                BusinessFeature.NOTIFICATIONS,
+                BusinessFeature.PAYMENTS,
                 BusinessFeature.REVIEWS
             ),
             defaultBookingType = SlotBookingType.ORDER,
@@ -276,8 +364,8 @@ object BusinessCategoryBlueprints {
             itemSingularEn = "Product",
             itemSingularBn = "পণ্য",
             itemTypeCode = "PRODUCT",
-            bookingTitleEn = "Customer Orders",
-            bookingTitleBn = "গ্রাহকের অর্ডার",
+            bookingTitleEn = "Products & Offers",
+            bookingTitleBn = "পণ্য ও অফার",
             staffTitleEn = "Store Staff",
             staffTitleBn = "দোকান কর্মী",
             staffRoleDefault = "Store Assistant",
@@ -288,8 +376,8 @@ object BusinessCategoryBlueprints {
             supportsOffers = true,
             supportsDelivery = true,
             unitHint = "per pack / kg",
-            setupTipEn = "Add products with regular price, offer price, and stock count. Mark items out-of-stock with one tap.",
-            setupTipBn = "পণ্যের দাম, অফার মূল্য ও স্টক সংখ্যা যোগ করুন এবং এক ট্যাপেই স্টক আপডেট করুন।",
+            setupTipEn = "List products with price, offers, and live in-stock / out-of-stock status so nearby shoppers know what is available.",
+            setupTipBn = "পণ্যের দাম, অফার এবং স্টকে আছে কিনা তা দেখান যাতে কাছের গ্রাহকরা সরাসরি আসতে পারেন।",
             examplePlaceholderEn = "e.g. Basmati Rice 5kg, Fresh Milk 1L"
         )
 
@@ -297,11 +385,8 @@ object BusinessCategoryBlueprints {
             category = category,
             recommendedFeatures = setOf(
                 BusinessFeature.CATALOG,
-                BusinessFeature.BOOKING,
                 BusinessFeature.STAFF,
                 BusinessFeature.PAYMENTS,
-                BusinessFeature.INVENTORY,
-                BusinessFeature.NOTIFICATIONS,
                 BusinessFeature.REVIEWS
             ),
             defaultBookingType = SlotBookingType.ENROLLMENT,
@@ -310,8 +395,8 @@ object BusinessCategoryBlueprints {
             itemSingularEn = "Course / Batch",
             itemSingularBn = "কোর্স / ব্যাচ",
             itemTypeCode = "COURSE",
-            bookingTitleEn = "Seat Bookings & Enrollments",
-            bookingTitleBn = "সিট বুকিং ও ভর্তি",
+            bookingTitleEn = "Courses & Teachers",
+            bookingTitleBn = "কোর্স ও শিক্ষক",
             staffTitleEn = "Teachers & Faculty",
             staffTitleBn = "শিক্ষক ও প্রশিক্ষক",
             staffRoleDefault = "Faculty Teacher",
@@ -322,8 +407,8 @@ object BusinessCategoryBlueprints {
             supportsOffers = true,
             supportsCapacityPerItem = true,
             unitHint = "per course",
-            setupTipEn = "List courses with fee structure, assigned teacher, schedule, and available seats per batch.",
-            setupTipBn = "কোর্সের নাম, ফি, শিক্ষক ও ব্যাচের আসন সংখ্যা যোগ করুন।",
+            setupTipEn = "List courses with fee structure, assigned teachers, and open batch details.",
+            setupTipBn = "কোর্সের নাম, ফি, শিক্ষক ও ব্যাচের তথ্য যোগ করুন।",
             examplePlaceholderEn = "e.g. Class 10 Science Batch, Spoken English Course"
         )
 
@@ -331,28 +416,26 @@ object BusinessCategoryBlueprints {
             category = category,
             recommendedFeatures = setOf(
                 BusinessFeature.CATALOG,
-                BusinessFeature.QUEUE,
-                BusinessFeature.BOOKING,
                 BusinessFeature.STAFF,
-                BusinessFeature.NOTIFICATIONS
+                BusinessFeature.REVIEWS
             ),
             defaultBookingType = SlotBookingType.APPOINTMENT,
-            catalogTitleEn = "Counter Services",
-            catalogTitleBn = "কাউন্টার সেবা",
+            catalogTitleEn = "Available Services",
+            catalogTitleBn = "উপলব্ধ সেবাসমূহ",
             itemSingularEn = "Service",
             itemSingularBn = "সেবা",
             itemTypeCode = "SERVICE",
-            bookingTitleEn = "Appointments & Live Queue",
-            bookingTitleBn = "অ্যাপয়েন্টমেন্ট ও কিউ",
-            staffTitleEn = "Officers & Counter Staff",
+            bookingTitleEn = "Services & Officers",
+            bookingTitleBn = "সেবা ও অফিসার",
+            staffTitleEn = "Officers & Desk Staff",
             staffTitleBn = "অফিসার ও কাউন্টার কর্মী",
             staffRoleDefault = "Service Officer",
-            availabilityUnitEn = "Counter Slots",
+            availabilityUnitEn = "Desks",
             defaultSlotDurationMinutes = 15,
             defaultCapacityPerSlot = 3,
-            unitHint = "per token",
-            setupTipEn = "Configure citizen/banking desk services, open daily queues, and manage counter officers.",
-            setupTipBn = "কাউন্টার সেবা ও দৈনিক কিউ চালু করুন এবং কর্মী যুক্ত করুন।",
+            unitHint = "service",
+            setupTipEn = "List citizen or banking services, working hours, and desk officers available today.",
+            setupTipBn = "উপলব্ধ সেবা, কাজের সময় এবং দায়িত্বরত অফিসারদের তালিকা যুক্ত করুন।",
             examplePlaceholderEn = "e.g. Account KYC, Document Verification"
         )
 
@@ -360,11 +443,8 @@ object BusinessCategoryBlueprints {
             category = category,
             recommendedFeatures = setOf(
                 BusinessFeature.CATALOG,
-                BusinessFeature.BOOKING,
-                BusinessFeature.QUEUE,
                 BusinessFeature.STAFF,
                 BusinessFeature.PAYMENTS,
-                BusinessFeature.NOTIFICATIONS,
                 BusinessFeature.REVIEWS
             ),
             defaultBookingType = SlotBookingType.APPOINTMENT,
@@ -373,27 +453,28 @@ object BusinessCategoryBlueprints {
             itemSingularEn = "Service / Item",
             itemSingularBn = "সেবা / পণ্য",
             itemTypeCode = "SERVICE",
-            bookingTitleEn = "Bookings & Orders",
-            bookingTitleBn = "বুকিং ও অর্ডার",
-            staffTitleEn = "Team & Staff",
-            staffTitleBn = "কর্মী ও টিম",
-            staffRoleDefault = "Team Member",
-            availabilityUnitEn = "Slots",
+            bookingTitleEn = "Services & Details",
+            bookingTitleBn = "সেবা ও বিবরণ",
+            staffTitleEn = "Team & Members",
+            staffTitleBn = "কর্মী ও সদস্যবৃন্দ",
+            staffRoleDefault = "Service Member",
+            availabilityUnitEn = "Units",
             defaultSlotDurationMinutes = 30,
             defaultCapacityPerSlot = 2,
             supportsStock = true,
             supportsOffers = true,
             supportsDelivery = true,
             unitHint = "per service",
-            setupTipEn = "Enable only the features your business needs in Settings — add services, hours, or staff anytime.",
-            setupTipBn = "সেটিংস থেকে আপনার প্রয়োজনমতো ফিচার চালু বা বন্ধ করুন এবং সেবা যোগ করুন।",
-            examplePlaceholderEn = "e.g. Standard Consultation, Home Visit"
+            setupTipEn = "Keep your open status, service list, and team members up to date so nearby customers can find and visit you easily.",
+            setupTipBn = "দোকান খোলা আছে কিনা, কী কী সেবা দিচ্ছেন এবং কর্মীদের তালিকা আপডেট রাখুন।",
+            examplePlaceholderEn = "e.g. Standard Service, Home Visit"
         )
     }
 
     fun effectiveFeaturesFor(business: Business): Set<BusinessFeature> {
         val explicit = business.enabledFeatures
             ?.mapNotNull { BusinessFeature.fromRaw(it) }
+            ?.filter { it != BusinessFeature.BOOKING && it != BusinessFeature.QUEUE }
             ?.toSet()
         return if (!explicit.isNullOrEmpty()) {
             explicit
@@ -406,8 +487,8 @@ object BusinessCategoryBlueprints {
         effectiveFeaturesFor(business).contains(feature)
 
     /**
-     * Dynamically generates ONLY the relevant dashboard modules based on the
-     * business's enabled features and category.
+     * Dynamically generates clean shop/service directory management modules
+     * with ZERO slot-booking or appointment clutter.
      */
     fun visibleModulesFor(business: Business): List<DashboardModule> {
         val features = effectiveFeaturesFor(business)
@@ -417,24 +498,9 @@ object BusinessCategoryBlueprints {
             if (features.contains(BusinessFeature.CATALOG) || features.contains(BusinessFeature.INVENTORY)) {
                 add(DashboardModule.CATALOG)
             }
-            if (features.contains(BusinessFeature.BOOKING) ||
-                features.contains(BusinessFeature.DELIVERY) ||
-                features.contains(BusinessFeature.QUEUE)
-            ) {
-                add(DashboardModule.BOOKINGS)
-            }
-            if (features.contains(BusinessFeature.BOOKING) || features.contains(BusinessFeature.INVENTORY)) {
-                add(DashboardModule.AVAILABILITY)
-            }
             add(DashboardModule.WORKING_HOURS)
             if (features.contains(BusinessFeature.STAFF)) {
                 add(DashboardModule.STAFF)
-            }
-            if (features.contains(BusinessFeature.BOOKING) ||
-                features.contains(BusinessFeature.DELIVERY) ||
-                features.contains(BusinessFeature.QUEUE)
-            ) {
-                add(DashboardModule.CUSTOMERS)
             }
             if (features.contains(BusinessFeature.REVIEWS)) {
                 add(DashboardModule.REVIEWS)
@@ -442,7 +508,6 @@ object BusinessCategoryBlueprints {
             if (features.contains(BusinessFeature.NOTIFICATIONS)) {
                 add(DashboardModule.NOTIFICATIONS)
             }
-            add(DashboardModule.REPORTS)
             add(DashboardModule.SETTINGS)
         }
     }

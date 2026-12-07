@@ -57,9 +57,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -73,6 +76,10 @@ import com.example.core.designsystem.LoadingStateView
 import com.example.core.designsystem.StatusPill
 import com.example.core.designsystem.StatusTone
 import com.example.core.location.GeoPointData
+import com.example.core.media.FirestoreBase64Image
+import com.example.core.media.FirestorePhotoCodec
+import com.example.core.media.ShopPhotosEditorSection
+import com.example.core.media.SinglePhotoPickerCard
 import com.example.domain.engine.BusinessCategoryBlueprints
 import com.example.domain.engine.DashboardModule
 import com.example.domain.engine.SlotAvailabilityEngine
@@ -144,10 +151,14 @@ fun BusinessOverviewModule(
         VerificationStatus.PENDING_VERIFICATION -> StatusTone.PAUSED
         VerificationStatus.REJECTED -> StatusTone.CLOSED
     }
-    val activeBookingsCount = slotBookings.count {
-        val st = it.statusEnum()
-        st == SlotBookingStatus.PENDING || st == SlotBookingStatus.CONFIRMED ||
-            st == SlotBookingStatus.CHECKED_IN || st == SlotBookingStatus.IN_PROGRESS
+    val openStatus = remember(activeBusiness.id, activeBusiness.temporarilyClosed, activeBusiness.workingDays, activeBusiness.openTime, activeBusiness.closeTime, activeBusiness.holidays) {
+        BusinessCategoryBlueprints.evaluateOpenStatus(activeBusiness)
+    }
+    val openTone = when (openStatus.state) {
+        com.example.domain.engine.BusinessOpenState.OPEN_NOW -> StatusTone.OPEN
+        com.example.domain.engine.BusinessOpenState.HOLIDAY_TODAY,
+        com.example.domain.engine.BusinessOpenState.TEMPORARILY_CLOSED -> StatusTone.CLOSED
+        com.example.domain.engine.BusinessOpenState.CLOSED_NOW -> StatusTone.PAUSED
     }
     val avgRating = if (reviews.isNotEmpty()) {
         String.format("%.1f★", reviews.map { it.rating.toDouble() }.average())
@@ -180,22 +191,32 @@ fun BusinessOverviewModule(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
             ) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (!activeBusiness.coverImageBase64.isNullOrBlank()) {
+                        FirestoreBase64Image(
+                            base64 = activeBusiness.coverImageBase64,
+                            contentDescription = activeBusiness.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(160.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                        )
+                    }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         StatusPill(activeBusiness.verificationStatus.replace("_", " "), verificationTone)
                         StatusPill(
                             if (isBn) activeBusiness.categoryEnum().bengaliName else activeBusiness.categoryEnum().displayName,
                             StatusTone.INFO
                         )
-                        if (activeBusiness.isTemporarilyClosedNow()) {
-                            StatusPill(if (isBn) "সাময়িকভাবে বন্ধ" else "TEMPORARILY CLOSED", StatusTone.CLOSED)
-                        } else {
-                            StatusPill(if (isBn) "খোলা আছে" else "OPEN", StatusTone.OPEN)
-                        }
+                        StatusPill(
+                            if (isBn) openStatus.labelBn else openStatus.labelEn,
+                            openTone
+                        )
                         if (activeBusiness.suspended) StatusPill("SUSPENDED", StatusTone.CLOSED)
                     }
                     Text(activeBusiness.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     Text(
-                        "${activeBusiness.address}, ${activeBusiness.city} • ${activeBusiness.effectiveOpenTime()} - ${activeBusiness.effectiveCloseTime()}",
+                        "${activeBusiness.address}, ${activeBusiness.city} • ${if (isBn) openStatus.detailBn else openStatus.detailEn}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -213,11 +234,11 @@ fun BusinessOverviewModule(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                if (isBn) "সাময়িকভাবে ব্যবসা বন্ধ রাখুন" else "Temporarily Close Business",
+                                if (isBn) "সাময়িকভাবে দোকান বন্ধ রাখুন" else "Temporarily Close Shop",
                                 style = MaterialTheme.typography.titleSmall
                             )
                             Text(
-                                if (isBn) "চালু করলে নতুন বুকিং বন্ধ থাকবে" else "Pauses live bookings & shows closed badge to customers",
+                                if (isBn) "চালু করলে গ্রাহকদের কাছে এখন বন্ধ দেখাবে" else "Immediately shows 'Temporarily Closed' to nearby customers",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -233,21 +254,16 @@ fun BusinessOverviewModule(
             }
         }
 
-        // Real Live KPIs
+        // Real Live Shop KPIs
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 DashboardStatCard(
-                    label = if (isBn) blueprint.itemSingularBn else blueprint.catalogTitleEn.substringBefore(" "),
-                    value = services.size.toString(),
+                    label = if (isBn) "সক্রিয় সেবা" else "Available",
+                    value = "${services.count { it.isCurrentlyAvailable() }}/${services.size}",
                     modifier = Modifier.weight(1f)
                 )
                 DashboardStatCard(
-                    label = if (isBn) "সক্রিয় বুকিং" else "Active",
-                    value = activeBookingsCount.toString(),
-                    modifier = Modifier.weight(1f)
-                )
-                DashboardStatCard(
-                    label = if (isBn) "কর্মী" else "Staff",
+                    label = if (isBn) "কর্মী উপস্থিত" else "Team On Duty",
                     value = staffProfiles.count { it.available }.toString(),
                     modifier = Modifier.weight(1f)
                 )
@@ -364,6 +380,7 @@ fun BusinessProfileModule(
     language: AppLanguage,
     isOnline: Boolean,
     onSaveProfile: (String, BusinessCategory, String?, String, String, String?, String, String, String?) -> Unit,
+    onSavePhotos: (String?, List<String>) -> Unit,
     onSaveLocation: (Double, Double, String?) -> Unit
 ) {
     val isBn = language == AppLanguage.BENGALI
@@ -376,6 +393,10 @@ fun BusinessProfileModule(
     var timezone by remember(business.id, business.timezone) { mutableStateOf(business.timezone) }
     var currencyCode by remember(business.id, business.currencyCode) { mutableStateOf(business.currencyCode ?: "INR") }
     var paymentInstructions by remember(business.id, business.paymentInstructions) { mutableStateOf(business.paymentInstructions.orEmpty()) }
+    var coverImageBase64 by remember(business.id, business.coverImageBase64) { mutableStateOf(business.coverImageBase64) }
+    var galleryImagesBase64 by remember(business.id, business.galleryImagesBase64) {
+        mutableStateOf(business.galleryImagesBase64.orEmpty())
+    }
 
     var selectedLocation by remember(business.id, business.latitude, business.longitude) {
         mutableStateOf(if (business.hasCoordinates()) GeoPointData(business.latitude!!, business.longitude!!) else null)
@@ -389,9 +410,21 @@ fun BusinessProfileModule(
     ) {
         item {
             Text(
-                if (isBn) "ব্যবসার প্রোফাইল সম্পাদনা করুন" else "Edit Business Profile",
+                if (isBn) "ব্যবসার প্রোফাইল ও ফটো" else "Edit Business Profile & Photos",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
+            )
+        }
+        item {
+            ShopPhotosEditorSection(
+                coverPhotoBase64 = coverImageBase64,
+                galleryPhotosBase64 = galleryImagesBase64,
+                isBn = isBn,
+                isOnline = isOnline,
+                showSaveButton = true,
+                onCoverPhotoChanged = { coverImageBase64 = it },
+                onGalleryPhotosChanged = { galleryImagesBase64 = it },
+                onSavePhotosClick = { onSavePhotos(coverImageBase64, galleryImagesBase64) }
             )
         }
         item {
@@ -514,8 +547,8 @@ fun BusinessCatalogModule(
     isOnline: Boolean,
     servicesState: UiState<List<ServiceItem>>,
     staffProfiles: List<StaffProfile>,
-    onCreateItem: (String, String?, String, Int, Int, String, Double?, Double?, Boolean, Int?, Int?, String?, String?, String?) -> Unit,
-    onUpdateItem: (String, String, String?, Int, Double?, Double?, Boolean, Int?, Int?, String?, String?, String?) -> Unit,
+    onCreateItem: (String, String?, String, Int, Int, String, Double?, Double?, Boolean, Int?, Int?, String?, String?, String?, String?) -> Unit,
+    onUpdateItem: (String, String, String?, Int, Double?, Double?, Boolean, Int?, Int?, String?, String?, String?, String?) -> Unit,
     onToggleAvailability: (String, Boolean) -> Unit,
     onDeleteItem: (String) -> Unit
 ) {
@@ -604,23 +637,41 @@ fun BusinessCatalogModule(
                             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.Top
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(svc.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                        if (!svc.categoryTag.isNullOrBlank()) {
-                                            Text(svc.categoryTag, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                    if (!svc.imageBase64.isNullOrBlank()) {
+                                        FirestoreBase64Image(
+                                            base64 = svc.imageBase64,
+                                            contentDescription = svc.name,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .size(76.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(svc.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                                if (!svc.categoryTag.isNullOrBlank()) {
+                                                    Text(svc.categoryTag, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                                }
+                                            }
+                                            StatusPill(
+                                                label = if (availableNow) (if (isBn) "উপলব্ধ" else "Available")
+                                                else (if (isBn) "স্টক শেষ / বন্ধ" else "Unavailable"),
+                                                tone = if (availableNow) StatusTone.OPEN else StatusTone.CLOSED
+                                            )
+                                        }
+                                        if (!svc.description.isNullOrBlank()) {
+                                            Text(svc.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         }
                                     }
-                                    StatusPill(
-                                        label = if (availableNow) (if (isBn) "উপলব্ধ" else "Available")
-                                        else (if (isBn) "স্টক শেষ / বন্ধ" else "Unavailable"),
-                                        tone = if (availableNow) StatusTone.OPEN else StatusTone.CLOSED
-                                    )
-                                }
-                                if (!svc.description.isNullOrBlank()) {
-                                    Text(svc.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                     if (svc.offerPrice != null && svc.price != null && svc.offerPrice < svc.price) {
@@ -690,21 +741,22 @@ fun BusinessCatalogModule(
         val editing = showEditorFor
         CatalogItemEditorDialog(
             business = business,
+            language = language,
             existing = editing,
             staffProfiles = staffProfiles,
             onDismiss = {
                 showCreateDialog = false
                 showEditorFor = null
             },
-            onSave = { name, desc, prefix, dur, price, offer, avail, stock, cap, unit, staffName, tag ->
+            onSave = { name, desc, prefix, dur, price, offer, avail, stock, cap, unit, staffName, tag, imageBase64 ->
                 if (editing == null) {
                     onCreateItem(
                         name, desc, prefix, dur, 200, blueprint.itemTypeCode,
-                        price, offer, avail, stock, cap, unit, staffName, tag
+                        price, offer, avail, stock, cap, unit, staffName, tag, imageBase64
                     )
                 } else {
                     onUpdateItem(
-                        editing.id, name, desc, dur, price, offer, avail, stock, cap, unit, staffName, tag
+                        editing.id, name, desc, dur, price, offer, avail, stock, cap, unit, staffName, tag, imageBase64
                     )
                 }
                 showCreateDialog = false
@@ -717,7 +769,7 @@ fun BusinessCatalogModule(
         AlertDialog(
             onDismissRequest = { pendingDelete = null },
             title = { Text("Remove ${item.name}?") },
-            text = { Text("This removes the item from your business catalog immediately. Existing customer bookings remain intact.") },
+            text = { Text("This removes the item from your business catalog immediately.") },
             confirmButton = {
                 Button(
                     onClick = {
@@ -735,16 +787,19 @@ fun BusinessCatalogModule(
 @Composable
 private fun CatalogItemEditorDialog(
     business: Business,
+    language: AppLanguage,
     existing: ServiceItem?,
     staffProfiles: List<StaffProfile>,
     onDismiss: () -> Unit,
-    onSave: (String, String?, String, Int, Double?, Double?, Boolean, Int?, Int?, String?, String?, String?) -> Unit
+    onSave: (String, String?, String, Int, Double?, Double?, Boolean, Int?, Int?, String?, String?, String?, String?) -> Unit
 ) {
+    val isBn = language == AppLanguage.BENGALI
     val bp = remember(business.category) { BusinessCategoryBlueprints.forCategory(business.categoryEnum()) }
     val currency = business.effectiveCurrencySymbol()
 
     var name by remember { mutableStateOf(existing?.name.orEmpty()) }
     var description by remember { mutableStateOf(existing?.description.orEmpty()) }
+    var imageBase64 by remember { mutableStateOf(existing?.imageBase64) }
     var prefix by remember { mutableStateOf(existing?.tokenPrefix ?: "S") }
     var duration by remember { mutableStateOf((existing?.estimatedDurationMinutes?.toInt() ?: bp.defaultSlotDurationMinutes).toString()) }
     var price by remember { mutableStateOf(existing?.price?.toString().orEmpty()) }
@@ -762,10 +817,29 @@ private fun CatalogItemEditorDialog(
         text = {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
+                    SinglePhotoPickerCard(
+                        title = if (isBn) "${bp.itemSingularBn}-এর ফটো" else "${bp.itemSingularEn} Photo",
+                        subtitle = if (isBn) "ফটোর পাশে বিবরণ গ্রাহকদের দেখানো হবে" else "Displayed beside description on your shop page",
+                        photoBase64 = imageBase64,
+                        isBn = isBn,
+                        maxDimensionPx = 480,
+                        maxBase64Chars = FirestorePhotoCodec.MAX_SERVICE_BASE64_CHARS,
+                        aspectRatio = 4f / 3f,
+                        testTagPrefix = "catalog_item_photo",
+                        onPhotoChanged = { imageBase64 = it }
+                    )
+                }
+                item {
                     OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("${bp.itemSingularEn} Name *") }, singleLine = true)
                 }
                 item {
-                    OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("Description (Optional)") }, maxLines = 2)
+                    OutlinedTextField(
+                        value = description,
+                        onValueChange = { description = it.take(300) },
+                        label = { Text(if (isBn) "বিস্তারিত বিবরণ (ঐচ্ছিক)" else "Description (shown beside photo)") },
+                        minLines = 2,
+                        maxLines = 4
+                    )
                 }
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -878,7 +952,8 @@ private fun CatalogItemEditorDialog(
                         capacity.toIntOrNull(),
                         unit.ifBlank { null },
                         staffName.ifBlank { null },
-                        tag.ifBlank { null }
+                        tag.ifBlank { null },
+                        imageBase64
                     )
                 },
                 enabled = name.trim().length >= 2

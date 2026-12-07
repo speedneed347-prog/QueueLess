@@ -115,6 +115,8 @@
         "customFeatures": { "type": "array" },
         "currencyCode": { "type": "string" },
         "paymentInstructions": { "type": "string" },
+        "coverImageBase64": { "type": "string", "description": "Compressed Base64 JPEG shop cover photo stored directly in Firestore." },
+        "galleryImagesBase64": { "type": "array", "description": "Up to 3 compressed Base64 JPEG shop gallery photos stored directly in Firestore." },
         "schedulingPolicy": {
           "type": "string",
           "enum": ["SHARED_QUEUE", "COUNTER_SPECIFIC", "SERVICE_SPECIFIC"]
@@ -155,6 +157,7 @@
         "unitLabel": { "type": "string" },
         "assignedStaffName": { "type": "string" },
         "categoryTag": { "type": "string" },
+        "imageBase64": { "type": "string", "description": "Compressed Base64 JPEG photo of the service, dish, haircut, room, or product stored directly in Firestore." },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

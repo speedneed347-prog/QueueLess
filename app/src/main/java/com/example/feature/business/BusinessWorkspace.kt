@@ -98,11 +98,8 @@ fun BusinessWorkspace(
         buildList {
             add(DashboardModule.OVERVIEW)
             if (visibleModules.contains(DashboardModule.CATALOG)) add(DashboardModule.CATALOG)
-            if (visibleModules.contains(DashboardModule.BOOKINGS)) add(DashboardModule.BOOKINGS)
-            when {
-                visibleModules.contains(DashboardModule.STAFF) -> add(DashboardModule.STAFF)
-                visibleModules.contains(DashboardModule.WORKING_HOURS) -> add(DashboardModule.WORKING_HOURS)
-            }
+            add(DashboardModule.WORKING_HOURS)
+            if (visibleModules.contains(DashboardModule.STAFF)) add(DashboardModule.STAFF)
             add(DashboardModule.SETTINGS)
         }.take(5)
     }
@@ -251,6 +248,8 @@ fun BusinessWorkspace(
                                         customFeatures = draft.customFeatures,
                                         currencyCode = draft.currencyCode,
                                         paymentInstructions = draft.paymentInstructions.ifBlank { null },
+                                        coverImageBase64 = draft.coverImageBase64,
+                                        galleryImagesBase64 = draft.galleryImagesBase64,
                                         initialItems = draft.items,
                                         initialStaff = draft.staff,
                                         onSuccess = {
@@ -295,6 +294,9 @@ fun BusinessWorkspace(
                                             biz.id, name, cat, desc, addr, city, phone, tz, currency, pay
                                         )
                                     },
+                                    onSavePhotos = { cover, gallery ->
+                                        sessionViewModel.updateBusinessPhotos(biz.id, cover, gallery)
+                                    },
                                     onSaveLocation = { lat, lng, url ->
                                         sessionViewModel.updateBusinessLocation(biz.id, lat, lng, url)
                                     }
@@ -306,15 +308,15 @@ fun BusinessWorkspace(
                                     isOnline = isOnline,
                                     servicesState = servicesState,
                                     staffProfiles = staffList,
-                                    onCreateItem = { name, desc, prefix, dur, maxDaily, itemType, price, offer, avail, stock, cap, unit, staffName, tag ->
+                                    onCreateItem = { name, desc, prefix, dur, maxDaily, itemType, price, offer, avail, stock, cap, unit, staffName, tag, img ->
                                         sessionViewModel.createCatalogItem(
                                             biz.id, name, desc, prefix, dur, maxDaily, itemType,
-                                            price, offer, avail, stock, cap, unit, staffName, tag
+                                            price, offer, avail, stock, cap, unit, staffName, tag, img
                                         )
                                     },
-                                    onUpdateItem = { svcId, name, desc, dur, price, offer, avail, stock, cap, unit, staffName, tag ->
+                                    onUpdateItem = { svcId, name, desc, dur, price, offer, avail, stock, cap, unit, staffName, tag, img ->
                                         sessionViewModel.updateCatalogItem(
-                                            biz.id, svcId, name, desc, dur, price, offer, avail, stock, cap, unit, staffName, tag
+                                            biz.id, svcId, name, desc, dur, price, offer, avail, stock, cap, unit, staffName, tag, img
                                         )
                                     },
                                     onToggleAvailability = { svcId, avail ->

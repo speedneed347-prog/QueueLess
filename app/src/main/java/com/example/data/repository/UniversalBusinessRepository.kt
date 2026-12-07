@@ -44,7 +44,8 @@ data class DraftCatalogEntry(
     val stockQuantity: Int? = null,
     val capacity: Int? = null,
     val unitLabel: String = "",
-    val categoryTag: String = ""
+    val categoryTag: String = "",
+    val imageBase64: String? = null
 )
 
 data class DraftStaffEntry(
@@ -98,6 +99,8 @@ class UniversalBusinessRepository(
         customFeatures: List<String>,
         currencyCode: String,
         paymentInstructions: String?,
+        coverImageBase64: String? = null,
+        galleryImagesBase64: List<String> = emptyList(),
         initialItems: List<DraftCatalogEntry>,
         initialStaff: List<DraftStaffEntry>
     ): Result<String> {
@@ -146,6 +149,11 @@ class UniversalBusinessRepository(
                 "customFeatures" to cleanCustom,
                 "currencyCode" to currencyCode.trim().ifBlank { "INR" }.take(8),
                 "paymentInstructions" to paymentInstructions?.trim()?.takeIf { it.isNotEmpty() }?.take(240),
+                "coverImageBase64" to coverImageBase64?.takeIf { it.isNotBlank() && it.length <= 180_000 },
+                "galleryImagesBase64" to galleryImagesBase64
+                    .filter { it.isNotBlank() && it.length <= 160_000 }
+                    .take(3)
+                    .takeIf { it.isNotEmpty() },
                 "schedulingPolicy" to SchedulingPolicy.SHARED_QUEUE.name,
                 "verificationStatus" to VerificationStatus.PENDING_VERIFICATION.name,
                 "suspended" to false,
@@ -197,7 +205,8 @@ class UniversalBusinessRepository(
                         capacity = entry.capacity,
                         unitLabel = entry.unitLabel.ifBlank { blueprint.unitHint },
                         assignedStaffName = null,
-                        categoryTag = entry.categoryTag.takeIf { it.isNotBlank() }
+                        categoryTag = entry.categoryTag.takeIf { it.isNotBlank() },
+                        imageBase64 = entry.imageBase64
                     )
                 }
             }
@@ -263,6 +272,39 @@ class UniversalBusinessRepository(
                 "timezone" to timezone.trim().ifBlank { "Asia/Kolkata" }.take(64),
                 "currencyCode" to currencyCode.trim().ifBlank { "INR" }.take(8),
                 "paymentInstructions" to paymentInstructions?.trim()?.takeIf { it.isNotEmpty() }?.take(240),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            db.collection("businesses").document(businessId).update(updates).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateBusinessPhotos(
+        businessId: String,
+        coverImageBase64: String?,
+        galleryImagesBase64: List<String>
+    ): Result<Unit> {
+        val path = "businesses/$businessId"
+        return try {
+            requireUid()
+            val cleanCover = coverImageBase64?.takeIf { it.isNotBlank() }
+            if (cleanCover != null) {
+                require(cleanCover.length <= 180_000) { "Cover photo is too large for Firestore." }
+            }
+            val cleanGallery = galleryImagesBase64
+                .filter { it.isNotBlank() }
+                .take(3)
+            cleanGallery.forEach { img ->
+                require(img.length <= 160_000) { "Gallery photo is too large for Firestore." }
+            }
+            val updates = mapOf<String, Any?>(
+                "coverImageBase64" to cleanCover,
+                "galleryImagesBase64" to cleanGallery,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             db.collection("businesses").document(businessId).update(updates).await()
@@ -388,7 +430,8 @@ class UniversalBusinessRepository(
         capacity: Int?,
         unitLabel: String?,
         assignedStaffName: String?,
-        categoryTag: String?
+        categoryTag: String?,
+        imageBase64: String? = null
     ): Result<Unit> {
         val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in."))
         val serviceId = "svc_${UUID.randomUUID().toString().replace("-", "").take(12)}"
@@ -400,6 +443,8 @@ class UniversalBusinessRepository(
             require(estimatedDurationMinutes in 1..1440) { "Duration must be 1 to 1440 minutes." }
             if (price != null) require(price in 0.0..10_000_000.0) { "Price must be valid." }
             if (offerPrice != null) require(offerPrice in 0.0..10_000_000.0) { "Offer price must be valid." }
+            val cleanImage = imageBase64?.takeIf { it.isNotBlank() }
+            if (cleanImage != null) require(cleanImage.length <= 180_000) { "Item photo is too large for Firestore." }
 
             val payload = mapOf<String, Any?>(
                 "businessId" to businessId,
@@ -419,6 +464,7 @@ class UniversalBusinessRepository(
                 "unitLabel" to unitLabel?.trim()?.takeIf { it.isNotEmpty() }?.take(40),
                 "assignedStaffName" to assignedStaffName?.trim()?.takeIf { it.isNotEmpty() }?.take(80),
                 "categoryTag" to categoryTag?.trim()?.takeIf { it.isNotEmpty() }?.take(40),
+                "imageBase64" to cleanImage,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             ).filterValues { it != null }
@@ -448,13 +494,17 @@ class UniversalBusinessRepository(
         capacity: Int?,
         unitLabel: String?,
         assignedStaffName: String?,
-        categoryTag: String?
+        categoryTag: String?,
+        imageBase64: String? = null
     ): Result<Unit> {
         val path = "businesses/$businessId/services/$serviceId"
         return try {
             requireUid()
             val cleanName = name.trim()
             require(cleanName.length in 2..100) { "Item name must be 2 to 100 characters." }
+            val cleanImage = imageBase64?.takeIf { it.isNotBlank() }
+            if (cleanImage != null) require(cleanImage.length <= 180_000) { "Item photo is too large for Firestore." }
+
             val updates = mapOf<String, Any?>(
                 "name" to cleanName,
                 "description" to description?.trim()?.takeIf { it.isNotEmpty() }?.take(300),
@@ -467,6 +517,7 @@ class UniversalBusinessRepository(
                 "unitLabel" to unitLabel?.trim()?.takeIf { it.isNotEmpty() }?.take(40),
                 "assignedStaffName" to assignedStaffName?.trim()?.takeIf { it.isNotEmpty() }?.take(80),
                 "categoryTag" to categoryTag?.trim()?.takeIf { it.isNotEmpty() }?.take(40),
+                "imageBase64" to cleanImage,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             db.collection("businesses").document(businessId)

@@ -435,6 +435,8 @@ class SessionViewModel(
         customFeatures: List<String>,
         currencyCode: String,
         paymentInstructions: String?,
+        coverImageBase64: String? = null,
+        galleryImagesBase64: List<String> = emptyList(),
         initialItems: List<DraftCatalogEntry>,
         initialStaff: List<DraftStaffEntry>,
         onSuccess: () -> Unit = {}
@@ -460,6 +462,8 @@ class SessionViewModel(
                 customFeatures = customFeatures,
                 currencyCode = currencyCode,
                 paymentInstructions = paymentInstructions,
+                coverImageBase64 = coverImageBase64,
+                galleryImagesBase64 = galleryImagesBase64,
                 initialItems = initialItems,
                 initialStaff = initialStaff
             )
@@ -491,6 +495,21 @@ class SessionViewModel(
                 businessId, name, category, description, address, city, contactPhone, timezone, currencyCode, paymentInstructions
             )
             emitFeedback(result, "Business profile updated.")
+        }
+    }
+
+    fun updateBusinessPhotos(
+        businessId: String,
+        coverImageBase64: String?,
+        galleryImagesBase64: List<String>
+    ) {
+        viewModelScope.launch {
+            val result = universalBusinessRepository.updateBusinessPhotos(
+                businessId = businessId,
+                coverImageBase64 = coverImageBase64,
+                galleryImagesBase64 = galleryImagesBase64
+            )
+            emitFeedback(result, "Shop photos saved to Firestore.")
         }
     }
 
@@ -545,12 +564,13 @@ class SessionViewModel(
         capacity: Int?,
         unitLabel: String?,
         assignedStaffName: String?,
-        categoryTag: String?
+        categoryTag: String?,
+        imageBase64: String? = null
     ) {
         viewModelScope.launch {
             val result = universalBusinessRepository.createCatalogItem(
                 businessId, name, description, tokenPrefix, estimatedDurationMinutes, maxDailyTokens,
-                itemType, price, offerPrice, available, stockQuantity, capacity, unitLabel, assignedStaffName, categoryTag
+                itemType, price, offerPrice, available, stockQuantity, capacity, unitLabel, assignedStaffName, categoryTag, imageBase64
             )
             emitFeedback(result, "Catalog item added.")
         }
@@ -569,12 +589,13 @@ class SessionViewModel(
         capacity: Int?,
         unitLabel: String?,
         assignedStaffName: String?,
-        categoryTag: String?
+        categoryTag: String?,
+        imageBase64: String? = null
     ) {
         viewModelScope.launch {
             val result = universalBusinessRepository.updateCatalogItem(
                 businessId, serviceId, name, description, estimatedDurationMinutes,
-                price, offerPrice, available, stockQuantity, capacity, unitLabel, assignedStaffName, categoryTag
+                price, offerPrice, available, stockQuantity, capacity, unitLabel, assignedStaffName, categoryTag, imageBase64
             )
             emitFeedback(result, "Item updated.")
         }

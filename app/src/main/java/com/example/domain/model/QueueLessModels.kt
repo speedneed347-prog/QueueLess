@@ -229,6 +229,8 @@ data class Business(
     val customFeatures: List<String>? = null,
     val currencyCode: String? = null,
     val paymentInstructions: String? = null,
+    val coverImageBase64: String? = null,
+    val galleryImagesBase64: List<String>? = null,
     val schedulingPolicy: String = SchedulingPolicy.SHARED_QUEUE.name,
     val verificationStatus: String = VerificationStatus.PENDING_VERIFICATION.name,
     val verificationNotes: String? = null,
@@ -262,6 +264,10 @@ data class Business(
         else -> "₹"
     }
     fun isHoliday(dateKey: String): Boolean = holidays.orEmpty().contains(dateKey)
+    fun allPhotosBase64(): List<String> = buildList {
+        coverImageBase64?.takeIf { it.isNotBlank() }?.let { add(it) }
+        galleryImagesBase64.orEmpty().filter { it.isNotBlank() }.forEach { add(it) }
+    }
 }
 
 @Keep
@@ -285,6 +291,7 @@ data class ServiceItem(
     val unitLabel: String? = null,
     val assignedStaffName: String? = null,
     val categoryTag: String? = null,
+    val imageBase64: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {

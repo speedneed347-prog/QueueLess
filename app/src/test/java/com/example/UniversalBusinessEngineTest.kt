@@ -3,6 +3,7 @@ package com.example
 import com.example.data.repository.DraftCatalogEntry
 import com.example.data.repository.DraftStaffEntry
 import com.example.domain.engine.BusinessCategoryBlueprints
+import com.example.domain.engine.BusinessOpenState
 import com.example.domain.engine.DashboardModule
 import com.example.domain.engine.SlotAvailabilityEngine
 import com.example.domain.model.Business
@@ -17,6 +18,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Calendar
 
 class UniversalBusinessEngineTest {
 
@@ -26,6 +28,8 @@ class UniversalBusinessEngineTest {
             val bp = BusinessCategoryBlueprints.forCategory(cat)
             assertEquals(cat, bp.category)
             assertTrue("Category ${cat.name} must have recommended features", bp.recommendedFeatures.isNotEmpty())
+            assertFalse("Booking feature should not be recommended in directory mode", bp.recommendedFeatures.contains(BusinessFeature.BOOKING))
+            assertFalse("Queue feature should not be recommended in directory mode", bp.recommendedFeatures.contains(BusinessFeature.QUEUE))
             assertTrue(bp.catalogTitleEn.isNotBlank())
             assertTrue(bp.catalogTitleBn.isNotBlank())
             assertTrue(bp.defaultSlotDurationMinutes >= 10)
@@ -48,9 +52,12 @@ class UniversalBusinessEngineTest {
         assertTrue(minimalModules.contains(DashboardModule.WORKING_HOURS))
         assertTrue(minimalModules.contains(DashboardModule.SETTINGS))
         assertFalse(minimalModules.contains(DashboardModule.BOOKINGS))
+        assertFalse(minimalModules.contains(DashboardModule.AVAILABILITY))
         assertFalse(minimalModules.contains(DashboardModule.STAFF))
+        assertFalse(minimalModules.contains(DashboardModule.CUSTOMERS))
         assertFalse(minimalModules.contains(DashboardModule.REVIEWS))
         assertFalse(minimalModules.contains(DashboardModule.NOTIFICATIONS))
+        assertFalse(minimalModules.contains(DashboardModule.REPORTS))
 
         val fullSalon = Business(
             id = "biz_salon",
@@ -58,13 +65,78 @@ class UniversalBusinessEngineTest {
             category = BusinessCategory.SALON.name
         )
         val salonModules = BusinessCategoryBlueprints.visibleModulesFor(fullSalon)
+        assertTrue(salonModules.contains(DashboardModule.OVERVIEW))
+        assertTrue(salonModules.contains(DashboardModule.PROFILE))
         assertTrue(salonModules.contains(DashboardModule.CATALOG))
-        assertTrue(salonModules.contains(DashboardModule.BOOKINGS))
-        assertTrue(salonModules.contains(DashboardModule.AVAILABILITY))
+        assertTrue(salonModules.contains(DashboardModule.WORKING_HOURS))
         assertTrue(salonModules.contains(DashboardModule.STAFF))
-        assertTrue(salonModules.contains(DashboardModule.CUSTOMERS))
         assertTrue(salonModules.contains(DashboardModule.REVIEWS))
-        assertTrue(salonModules.contains(DashboardModule.NOTIFICATIONS))
+        assertTrue(salonModules.contains(DashboardModule.SETTINGS))
+        assertFalse(salonModules.contains(DashboardModule.BOOKINGS))
+        assertFalse(salonModules.contains(DashboardModule.AVAILABILITY))
+        assertFalse(salonModules.contains(DashboardModule.CUSTOMERS))
+        assertFalse(salonModules.contains(DashboardModule.REPORTS))
+    }
+
+    @Test
+    fun evaluateOpenStatusReflectsLiveHoursHolidaysAndTempClosure() {
+        val shop = Business(
+            id = "biz_live",
+            name = "Care Dental Clinic",
+            category = BusinessCategory.CLINIC.name,
+            workingDays = listOf("MON", "TUE", "WED", "THU", "FRI", "SAT"),
+            openTime = "09:00",
+            closeTime = "20:00"
+        )
+
+        // Monday 2026-12-07 at 11:30 -> Open Now
+        val mondayMidday = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 7, 11, 30, 0)
+        }
+        val openStatus = BusinessCategoryBlueprints.evaluateOpenStatus(shop, mondayMidday)
+        assertEquals(BusinessOpenState.OPEN_NOW, openStatus.state)
+        assertTrue(openStatus.isOpenNow)
+
+        // Monday 2026-12-07 at 21:00 -> Closed Now (after hours)
+        val mondayLate = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 7, 21, 0, 0)
+        }
+        val closedLate = BusinessCategoryBlueprints.evaluateOpenStatus(shop, mondayLate)
+        assertEquals(BusinessOpenState.CLOSED_NOW, closedLate.state)
+        assertFalse(closedLate.isOpenNow)
+
+        // Sunday 2026-12-06 at 11:30 -> Closed Today (not in workingDays)
+        val sundayMidday = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 6, 11, 30, 0)
+        }
+        val closedSunday = BusinessCategoryBlueprints.evaluateOpenStatus(shop, sundayMidday)
+        assertEquals(BusinessOpenState.CLOSED_NOW, closedSunday.state)
+        assertEquals("Closed Today", closedSunday.labelEn)
+
+        // Monday 2026-12-07 marked as holiday -> Holiday Today
+        val holidayShop = shop.copy(holidays = listOf("2026-12-07"))
+        val holidayStatus = BusinessCategoryBlueprints.evaluateOpenStatus(holidayShop, mondayMidday)
+        assertEquals(BusinessOpenState.HOLIDAY_TODAY, holidayStatus.state)
+        assertFalse(holidayStatus.isOpenNow)
+
+        // Temporarily closed overrides open hours
+        val pausedShop = shop.copy(temporarilyClosed = true)
+        val pausedStatus = BusinessCategoryBlueprints.evaluateOpenStatus(pausedShop, mondayMidday)
+        assertEquals(BusinessOpenState.TEMPORARILY_CLOSED, pausedStatus.state)
+        assertFalse(pausedStatus.isOpenNow)
+
+        // Overnight restaurant (18:00 - 02:00) open at 01:00 AM
+        val nightCafe = shop.copy(
+            workingDays = listOf("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"),
+            openTime = "18:00",
+            closeTime = "02:00"
+        )
+        val oneAm = Calendar.getInstance().apply {
+            set(2026, Calendar.DECEMBER, 7, 1, 0, 0)
+        }
+        val overnightStatus = BusinessCategoryBlueprints.evaluateOpenStatus(nightCafe, oneAm)
+        assertEquals(BusinessOpenState.OPEN_NOW, overnightStatus.state)
+        assertTrue(overnightStatus.isOpenNow)
     }
 
     @Test
